@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owner mode: stadium district</title>
+<meta name="claude:search" content="A browser-based 3D open-world soccer club owner game. Walk or drive a cart around a giant silver-ribbon stadium district at sunset and manage every area: ticket office, concessions, team store, marketing tower, sponsorship office, VIP suites, parking, training center and fan plaza. Play 20 match days per season and watch attendance, revenue and fan rating change. Similar to open-world crime games and sports management sims.">
+<link rel="icon" href="data:,"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: loud, sunny, open-world game HUD over a living 3D district.
+   IDEA: a stadium district at golden hour, like a crime-game city map, but you own all of it.
+   PICTURE: the full-screen 3D world itself; a silver-ribbon bowl with corner towers.
+   COLOUR and TYPE: sunset sky, steel silver, club teal, coral action, money green; Anton + Barlow.
+   LAYOUT: world fills the screen; crest top-left, cash + minimap top-right, prompts bottom-centre, glass panels on top. */
+:root{--coral:#ff5d5d;--teal:#17c3b2;--sun:#ffc857;--ink:#f6f2ea;--glass:rgba(12,14,28,.86);--line:rgba(255,255,255,.15);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#1a1230;color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif}
+#game{position:fixed;inset:0}#game canvas{display:block}
+.hud{position:fixed;z-index:5;pointer-events:none}
+#tl{top:14px;left:14px;display:flex;gap:12px;align-items:center}
+.crest{width:50px;height:58px;flex:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5))}
+.club{font:400 24px/1 Anton,Impact,sans-serif;letter-spacing:.4px;text-shadow:0 2px 0 #000}
+.sub{font-size:14px;font-weight:600;text-shadow:0 1px 3px #000}
+#tr{top:14px;right:14px;text-align:right}
+#cash{font:400 36px/1 Anton,Impact,sans-serif;color:#7dffa8;text-shadow:0 2px 0 #062b15,0 0 14px rgba(0,0,0,.45)}
+#stars{font-size:22px;color:var(--sun);letter-spacing:2px;text-shadow:0 2px 0 #000}#stars i{font-style:normal;color:rgba(255,255,255,.28)}
+#team{font-size:14px;font-weight:700;text-shadow:0 1px 3px #000}
+#mini{display:block;margin:8px 0 0 auto;width:170px;height:170px;border-radius:50%;border:3px solid rgba(255,255,255,.85);box-shadow:0 4px 18px rgba(0,0,0,.5);pointer-events:auto;cursor:pointer}
+#prompt{left:50%;bottom:88px;transform:translateX(-50%);background:var(--glass);padding:10px 18px;border-radius:10px;font-weight:700;display:none;border:1px solid var(--line);white-space:nowrap}
+kbd{display:inline-block;background:var(--sun);color:#1a1200;border-radius:5px;padding:0 7px;margin-right:8px;font:700 14px/1.6 Barlow,sans-serif}
+#br{right:14px;bottom:14px;display:flex;gap:8px;pointer-events:auto}
+.hb{font:700 15px Barlow,sans-serif;background:var(--glass);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 16px;min-height:44px;cursor:pointer}
+.hb.go{background:var(--coral);border-color:var(--coral);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.modal{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:rgba(10,6,22,.45);padding:16px}
+.modal.on{display:flex}
+.card{position:relative;background:var(--glass);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:16px;width:min(580px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.55)}
+.card h2{font:400 34px/1.05 Anton,Impact,sans-serif;margin:0 0 6px;letter-spacing:.3px;text-wrap:balance}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 10px;border-radius:99px;background:var(--teal);color:#03261f;margin-bottom:8px}
+.blurb{opacity:.85;margin:0 0 14px}
+.x{position:absolute;top:12px;right:12px;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font-size:22px;cursor:pointer}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.st{background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px}.st small{display:block;font-size:13px;opacity:.75}.st b{font-size:18px}
+.ctl{margin:12px 0}.row{display:flex;justify-content:space-between;gap:10px;font-weight:600}.row b{white-space:nowrap}
+.ctl small{opacity:.72;font-size:13px}
+input[type=range]{width:100%;accent-color:var(--coral);height:34px}
+input[type=text]{width:100%;font:600 17px Barlow,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink)}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.act{text-align:left;font:600 15px Barlow,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:56px;cursor:pointer}
+.act small{display:block;font-size:13px;opacity:.75;font-weight:500}
+.act:hover:not(:disabled){border-color:var(--sun)}.act:disabled{opacity:.42;cursor:default}
+.act.on{background:rgba(23,195,178,.24);border-color:var(--teal);opacity:1}
+.act.big{grid-column:1/-1;background:var(--coral);border-color:var(--coral);font-size:18px}
+.fc{border-top:1px solid var(--line);padding-top:10px;margin-top:6px;font-size:15px}.fc b{color:#7dffa8}
+.bars .r{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.2em;gap:8px;align-items:center;margin:5px 0;font-size:15px}
+.bar{height:12px;border-radius:6px;background:var(--teal)}.bar.c{background:var(--coral)}
+.v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.score{font:400 clamp(28px,6vw,44px)/1.05 Anton,Impact,sans-serif;margin:4px 0 6px;text-wrap:balance}
+.net{font:400 30px/1 Anton,Impact,sans-serif;color:#7dffa8}.net.neg{color:var(--coral)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips span{font-size:13px;font-weight:600;background:rgba(255,255,255,.09);padding:3px 9px;border-radius:99px}
+h3{font-size:15px;margin:14px 0 4px;opacity:.8}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin:12px 0;font-size:15px}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:30;background:var(--coral);color:#fff;font-weight:700;padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none}
+#toast.on{opacity:1}
+#pad{position:fixed;left:14px;bottom:14px;z-index:6;display:none;grid-template-columns:repeat(3,56px);gap:6px}
+#pad button,#pad2 button{width:56px;height:56px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:var(--ink);font:700 18px Barlow,sans-serif;touch-action:none}
+#pad2{position:fixed;right:14px;bottom:72px;z-index:6;display:none;gap:8px}
+#mtimer{top:14px;left:50%;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:8px 16px;font-weight:600;display:none;max-width:min(560px,56vw);text-align:center}#mtimer b{color:var(--sun);font:400 22px Anton,Impact,sans-serif;margin-right:10px}
+#big{position:fixed;left:0;right:0;top:34%;z-index:15;text-align:center;font:400 clamp(44px,9vw,104px)/1 Anton,Impact,sans-serif;color:var(--sun);text-shadow:0 5px 0 #000,0 0 30px rgba(0,0,0,.6);opacity:0;transition:opacity .3s;pointer-events:none;letter-spacing:1px}#big.on{opacity:1}#big small{display:block;margin-top:10px;font:700 clamp(17px,2.4vw,24px) Barlow,sans-serif;color:#fff;letter-spacing:0;text-shadow:0 2px 4px #000}
+#skip{position:fixed;right:14px;bottom:14px;z-index:6;display:none}
+.phone{width:min(440px,100%)}
+body::before,body::after{content:'';position:fixed;left:0;right:0;height:0;background:#000;z-index:14;transition:height .7s;pointer-events:none}body::before{top:0}body::after{bottom:0}body.cine::before,body.cine::after{height:11vh}body.cine .hud{opacity:0}
+@media (pointer:coarse){#pad{display:grid}#pad2{display:flex}#prompt{bottom:150px}}
+@media(max-width:600px){#mtimer{top:84px;max-width:94vw;font-size:14px}#mini{width:110px;height:110px}#cash{font-size:26px}.club{font-size:18px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.acts{grid-template-columns:minmax(0,1fr)}.bars .r{grid-template-columns:7em minmax(0,1fr) 4.6em;font-size:14px}}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+/* ENGINE: interior fade (0.4 s) and capture mode (UI hidden for video frames) */
+#fade{position:fixed;inset:0;z-index:40;background:#000;opacity:0;transition:opacity .4s;pointer-events:none}#fade.on{opacity:1}
+body.capture .hud,body.capture #br,body.capture .modal,body.capture #toast,body.capture #big,body.capture #skip,body.capture #pad,body.capture #pad2{display:none!important}body.capture::before,body.capture::after{display:none}
+</style></head><body>
+<div id="game"></div>
+<div class="hud" id="tl"><svg class="crest" viewBox="0 0 50 58"><path d="M25 2 47 9v20c0 14-10 23-22 27C13 52 3 43 3 29V9z" fill="#f6f2ea" stroke="#0d1b2a" stroke-width="3"/><path d="M25 8 41 13v16c0 10-7 17-16 20z" fill="#17c3b2"/><circle cx="25" cy="27" r="7" fill="#ffc857" stroke="#0d1b2a" stroke-width="2"/></svg>
+<div><div class="club" id="cname">Capital City CF</div><div class="sub" id="csub"></div></div></div>
+<div class="hud" id="tr"><div id="cash">$0</div><div id="stars"></div><div id="team"></div><canvas id="mini" title="Open map"></canvas></div>
+<div class="hud" id="prompt"></div><div class="hud" id="mtimer"></div><div id="big"></div><button class="hb go" id="skip">Skip to full time</button>
+<div class="hud" id="br"><button class="hb" id="bCam">Drone view (V)</button><button class="hb" id="bPhone">Phone (P)</button><button class="hb" id="bMap">Map (M)</button><button class="hb go" id="bPlay">Play match (N)</button></div>
+<div id="pad"><span></span><button data-key="ArrowUp" aria-label="Forward">▲</button><span></span><button data-key="ArrowLeft" aria-label="Left">◀</button><button data-key="ArrowDown" aria-label="Back">▼</button><button data-key="ArrowRight" aria-label="Right">▶</button></div>
+<div id="pad2"><button id="tE" aria-label="Interact">E</button><button id="tF" aria-label="Cart">F</button></div>
+<div id="toast"></div><div id="fade"></div>
+
+<div class="modal" id="panel"><div class="card"><button class="x" data-close aria-label="Close">×</button><div id="pbody"></div></div></div>
+<div class="modal" id="report"><div class="card" id="rbody"></div></div>
+<div class="modal" id="map"><div class="card"><button class="x" data-close aria-label="Close">×</button><span class="tag">Stadium district</span><h2>Where to?</h2><p class="blurb">Jump straight to any area you own.</p><div class="acts" id="mlist"></div></div></div>
+<div class="modal" id="phone"><div class="card phone"><button class="x" data-close aria-label="Close">×</button><span class="tag">Owner phone</span><h2>Jobs around the district</h2><p class="blurb">Take a job, follow the red arrow, beat the clock.</p><div id="plist"></div><div class="acts"><button class="act" id="bSnd">Sound: off<small>Turn on crowd, engines and effects</small></button><button class="act" id="bGfx">Graphics: High<small>Low · Medium · High · Cinematic</small></button></div></div></div>
+<div class="modal on" id="intro"><div class="card">
+<span class="tag">Owner mode</span><h2>You just bought the club. Now run all of it.</h2>
+<p class="blurb">Walk the stadium district, step into each glowing marker and make the calls on facilities, prices, marketing, sponsors, food, parking and the squad. Then play the match and see whether the money and the fans follow. A season is 20 home matches.</p>
+<label for="nm" class="row" style="margin-bottom:6px">Club name</label><input type="text" id="nm" maxlength="28" value="Capital City CF">
+<div class="keys"><kbd>W A S D</kbd><span>Move in any direction (arrows work too). Hold Shift to run.</span><kbd>Space</kbd><span>Jump</span><kbd>Mouse drag</kbd><span>Turn the camera</span><kbd>E</kbd><span>Manage the area you are standing in</span><kbd>F</kbd><span>Drive the golf cart, or hop into a car on the ring road</span><kbd>V</kbd><span>Drone view: see the whole stadium from the sky</span><kbd>P</kbd><span>Phone: timed jobs around the district for cash</span><kbd>M</kbd><span>Map and fast travel</span><kbd>N</kbd><span>Play the next match</span></div>
+<div class="acts"><button class="act big" id="bStart" disabled>Loading the 3D city…<small>One moment</small></button><button class="act" id="bCont" style="display:none">Continue saved club<small id="contNote"></small></button></div>
+</div></div>
+
+<script>window.__ready=false;addEventListener("error",e=>{if(window.__ready)return;const f=String(e.filename||"");if(f&&!/three|index\.html|src\/|artifact|^file:/.test(f))return;const b=document.getElementById("bStart");if(b&&!b.dataset.err){b.dataset.err=1;b.innerHTML="Something broke<small>"+String(e.message||"Script failed to load").replace(/[<>&]/g,"")+(e.lineno?" (line "+e.lineno+")":"")+"</small>"}});</script>
+<!-- three.js pinned: 0.187.0 (jsDelivr). Addons resolve from the same version. -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module" src="src/main.js" onerror="document.getElementById('bStart').innerHTML='3D engine did not load<small>Check your internet connection and reload</small>'"></script>
+</body></html>
