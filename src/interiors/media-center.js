@@ -578,6 +578,8 @@ export async function load(ctx) {
     group,
     spawn: { x: wx(6.4), y: O[1], z: wz(4.9), yaw: .55 },
     exits: [{ x: wx(6.4), z: wz(5.8), r: 1.5, label: 'Back outside' }],
+    // sittable reporter chairs for main.js SIT (the ones no reporter uses on this tier); chairs face the stage (ry ~ PI, +z frame)
+    seats: seatOrder.slice(nRep).map(s => ({ id: `press-${s.r}-${s.c}`, x: wx(s.x), y: O[1] + .5, z: wz(s.z), yaw: s.ry + Math.PI, floor: O[1] })),
     triggers: [{
       id: 'podium', x: wx(PX + .2), z: wz(-3.0), r: 1.8, label: 'Hold the press conference',
       onUse(c) {

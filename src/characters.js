@@ -240,7 +240,7 @@ function clothSmooth(t) {
 
 /* ------------------------------------------------------------------ templates, clips, synthesized clips */
 const T = {}; const HAIRLOD = new Map(); let HAIRG = {}, hairMats = new Map(), ANIM_PELVIS = .9167, simplifier = null;
-async function loadTemplate(A, sex, raw) {
+async function loadTemplate(A, sex, raw, srcOnly) {
   const g = await A.gltf(`characters/${sex === 'm' ? 'male' : 'female'}.glb`); if (!g) throw new Error('character glb missing');
   const scene = g.scene; let body, eyes, brows;
   scene.traverse(o => { if (o.isSkinnedMesh) { if (o.material.name === 'MI_Eyes') eyes = o; else if (/hero/i.test(o.name)) body = o; else brows = o; } });
@@ -252,8 +252,8 @@ async function loadTemplate(A, sex, raw) {
   const t = { sex, scene, body, eyes, brows, H, lm, bodyMat: body.material,
     L1: new THREE.Vector4(lm.shoulderX, lm.wristX, lm.neckY, lm.waistY), L2: new THREE.Vector4(lm.kneeY, lm.ankleY, lm.waistY + .12, H),
     AX: (() => { const a = bpos('upperarm_l'), h = bpos('thigh_l'); return new THREE.Vector4(a.y, a.z, Math.abs(h.x), h.z); })() };
-  t.lods = await buildLods(body.geometry); t.shoeGeo = buildShoes(t);
-  try { clothSmooth(t); } catch (e) { console.warn('[characters] cloth smoothing', e); const z = new THREE.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 3), 3); for (const lg of new Set(t.lods)) { lg.setAttribute('aSmooth', z); lg.setAttribute('aSmoothN', body.geometry.attributes.normal); } }
+  t.lods = srcOnly ? [body.geometry, body.geometry, body.geometry] : await buildLods(body.geometry); t.shoeGeo = srcOnly ? null : buildShoes(t);
+  if (!srcOnly) try { clothSmooth(t); } catch (e) { console.warn('[characters] cloth smoothing', e); const z = new THREE.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 3), 3); for (const lg of new Set(t.lods)) { lg.setAttribute('aSmooth', z); lg.setAttribute('aSmoothN', body.geometry.attributes.normal); } }
   const pelZ = scene.getObjectByName('pelvis').position.z;
   t.clips = prepClips(raw, pelZ / ANIM_PELVIS);
   synthAll(t); measure(t);
@@ -306,8 +306,12 @@ function synth(t, name, dur, fps, bases, mod, opt = {}) {
   const names = Object.keys(B).filter(n => !/_leaf/.test(n));
   const N = Math.round(dur * fps) + 1, times = new Float32Array(N), qv = {}, pv = new Float32Array(N * 3);
   names.forEach(n => qv[n] = new Float32Array(N * 4));
+  // 2026-12-16: restore the rest pose before every sample. Bones without a track in the base clip kept the previous
+  // frame's rotBone/aimBone offset, so spine/head bends accumulated (the kick folded the torso ~70 deg backwards).
+  const rest = names.map(n => B[n].quaternion.clone()), restP = B.pelvis.position.clone();
   for (let i = 0; i < N; i++) {
     const tt = i / fps, u = Math.min(1, tt / dur); times[i] = tt;
+    names.forEach((n, k) => B[n].quaternion.copy(rest[k])); B.pelvis.position.copy(restP);
     acts.forEach(a => { const d = a.getClip().duration; a.time = opt.fixed != null ? opt.fixed * d : (u * d) % d; });
     mixer.update(0); rig.updateMatrixWorld(true);
     const pel = mod(B, u, tt, rig) || 0;
@@ -428,6 +432,7 @@ function relaxHands(rig, on) {
 }
 class Rig {
   constructor(look) {
+    if (look.rb && RBT[look.rb]) { this.initRB(look); return; }
     const t = this.T = T[look.sex || 'm']; this.look = look;
     this.root = SkeletonUtils.clone(t.scene); this.root.name = 'om-rig';
     const meshes = []; this.root.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
@@ -452,18 +457,30 @@ class Rig {
     }
     this.meshes = [this.body, this.eyes, this.brows, ...this.hair].filter(Boolean);
     this.meshes.forEach(m => { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = true; });
-    this.scale = (look.height || PERSON_H) / t.H; this.root.scale.setScalar(this.scale); this.root.rotation.y = Math.PI;
+    this.scale = (look.height || PERSON_H) / t.H; this._init(look);
+  }
+  _init(look) {
+    this.root.scale.setScalar(this.scale); this.root.rotation.y = Math.PI;
     this.mixer = new THREE.AnimationMixer(this.root); this.acts = {}; this.w = {}; this.tw = {};
     this.phi = Math.random(); this.speed = 0; this.over = null; this.overT = 0; this.state = look.state || null;
     this.acc = 0; this.frame = 0; this.lod = -1; this.headLook = 0;
     RIGS.push(this);
+  }
+  initRB(look) {
+    const t = this.T = RBT[look.rb]; rbEnsure(t); this.rb = true; this.look = look;
+    this.root = SkeletonUtils.clone(t.scene); this.root.name = 'om-rig'; this.hair = [];
+    const meshes = []; this.root.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
+    for (const m of meshes) { const k = m.userData.rbKind; m.material = rbMaterial(t, k, look, m); if (k === 'body') this.body = m; else if (k === 'op') this.hairMesh = m; }
+    this.meshes = meshes; meshes.forEach(m => { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = true; });
+    // Rocketbox bodies keep their real proportions (women ~1.70 m, men ~1.80 m) on the game's 2.4 u = 1.8 m scale unless a height is forced
+    this.scale = look.height ? look.height / t.H : PERSON_H / 1.8 * (look.hvar || 1); this._init(look);
   }
   act(n) {
     let a = this.acts[n]; if (a) return a; const c = this.T.clips[n]; if (!c) return null;
     a = this.acts[n] = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(0); this.w[n] = 0; this.tw[n] = 0; return a;
   }
   /** one-shot or timed overlay (crossfaded in/out) */
-  play(n, dur, fade = .15) { if (!this.act(n)) return; this.over = n; this.overT = dur ?? this.T.clips[n].duration; this.overFade = fade; const a = this.acts[n]; a.reset(); a.play(); a.timeScale = 1; }
+  play(n, dur, fade = .15, fit) { if (!this.act(n)) return; this.over = n; this.overT = dur ?? this.T.clips[n].duration; this.overFade = fade; this.overScale = fit && dur ? this.T.clips[n].duration / dur : 1; const a = this.acts[n]; a.reset(); a.play(); a.timeScale = this.overScale; }
   setState(n) { this.state = n; }
   update(dt, dist) {
     const t = this.T, m = Math.max(0, this.speed / (this.scale || 1));
@@ -493,16 +510,17 @@ class Rig {
       const a = this.acts[k]; this.w[k] += (this.tw[k] - this.w[k]) * fk; if (this.w[k] < .002 && this.tw[k] === 0) this.w[k] = 0;
       a.setEffectiveWeight(this.w[k]);
       if (k in t.speed) { a.timeScale = 0; a.time = ((this.phi + t.phase[k]) % 1) * t.clips[k].duration; }
-      else if (k === this.over) { a.timeScale = 1; a.setLoop(/kick/.test(k) ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = true; }
+      else if (k === this.over) { a.timeScale = this.overScale || 1; a.setLoop(/kick|Sitting_(Enter|Exit)/.test(k) ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = true; }
     }
     relaxHands(this, false); this.mixer.update(dt); relaxHands(this, true);
   }
   setLOD(dist) {
     const L = dist < tier.lod1 ? 0 : dist < tier.lod2 ? 1 : 2;
-    if (L !== this.lod) { this.lod = L; this.body.geometry = this.T.lods[L]; if (this.eyes) this.eyes.visible = L < 1; if (this.brows) this.brows.visible = L < 1;
+    if (this.rb) { if (L !== this.lod) { this.lod = L; for (const m of this.meshes) { const l = this.T.lods && this.T.lods[m.userData.rbKind]; if (l) m.geometry = l[L]; } if (this.hairMesh) this.hairMesh.visible = L < 2 || !!this.look.hero; } }
+    else if (L !== this.lod) { this.lod = L; this.body.geometry = this.T.lods[L]; if (this.eyes) this.eyes.visible = L < 1; if (this.brows) this.brows.visible = L < 1;
       for (const h of this.hair) { if (h.userData.lods) h.geometry = h.userData.lods[L]; } if (this.shoes) this.shoes.visible = L < 2; }
     // fix loop 2 (visual N3): match players and officials cast on High+ at broadcast distance (flood + sun shadow fans)
-    const sh = this.isPlayer && (tierName === 'high' || tierName === 'cinematic') ? dist < 95 : dist < tier.shadow && L < 2; for (const m of this.meshes) m.castShadow = sh && (m === this.body || m === this.shoes);
+    const sh = this.isPlayer && (tierName === 'high' || tierName === 'cinematic') ? dist < 95 : dist < tier.shadow && L < 2; for (const m of this.meshes) m.castShadow = sh && (m === this.body || m === this.shoes || m.userData.rbKind === 'head');
   }
   /** evaluate the current state clip at full weight right away (spawned props read bone positions on the same frame) */
   snapPose() {
@@ -512,14 +530,178 @@ class Rig {
   }
   dispose() {
     const i = RIGS.indexOf(this); if (i >= 0) RIGS.splice(i, 1); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root);
-    this.body.material.dispose(); if (this.shoes) this.shoes.material.dispose();
+    if (this.rb) this.meshes.forEach(m => m.material.dispose()); else { this.body.material.dispose(); if (this.shoes) this.shoes.material.dispose(); }
     const sk = new Set(); this.meshes.forEach(m => m.skeleton && sk.add(m.skeleton)); sk.forEach(k => k.dispose());   // bone textures (fix loop 1, perf P2-11)
   }
 }
 function randLook(r, o = {}) {
   const sex = o.sex || (r() < .5 ? 'm' : 'f');
-  return { sex, skin: Math.floor(r() * 5), hair: pick(r, HAIR_STYLES[sex]), hairColor: pick(r, HAIRC), shoe: pick(r, SHOES),
+  const rb = RB_OK ? rbPick(sex === 'f' ? 'pedF' : 'pedM', r) : null, hvar = .96 + r() * .08;
+  return { rb, hvar, sex, skin: Math.floor(r() * 5), hair: pick(r, HAIR_STYLES[sex]), hairColor: pick(r, HAIRC), shoe: pick(r, SHOES),
     top: pick(r, PED_TOP), bottom: pick(r, PED_BOT), sleeve: r() < .55 ? 'short' : 'long', legs: r() < .8 ? 'long' : 'short', build: buildFor(r), ...o };
+}
+
+
+/* ------------------------------------------------------------------ Rocketbox avatars (2026-12-16, MIT, see assets/CREDITS.md)
+   assets/characters/rocketbox/*.glb were converted offline from the Microsoft Rocketbox FBX/TGA files: Biped bones renamed to
+   the UE-style names used here (pelvis, spine_01..03, neck_01, Head, clavicle/upperarm/lowerarm/hand_l|r, thigh/calf/foot/ball,
+   finger chains) so interiors keep finding 'pelvis'/'Head'; spec maps turned into roughness; one material group each for
+   body, head and the alpha-tested hair/lash cards; a wardrobe mask in the body material's emissive slot (R top, G bottom,
+   B socks on the football kits). Animation: the existing UAL clips plus the clips synthesized above (cheer, kick, celebrate,
+   gk_ready ...) are retargeted per avatar at first use: the Rocketbox A-pose rest is aimed onto the Quaternius T-pose rest,
+   then every frame's world rotation delta of each source bone is applied to the matching target bone (bone axes do not
+   matter), pelvis translation scaled by hip height. */
+const RB_SETS = {
+  owner: ['Business_Male_02'], kit: ['Sports_Male_02', 'Sports_Male_03'],
+  bizM: ['Business_Male_01', 'Business_Male_03'], bizF: ['Business_Female_01', 'Business_Female_04'],
+  security: ['Security_Male_01'], medical: ['Medical_Male_01'],
+  pedM: ['Male_Adult_01', 'Male_Adult_06', 'Male_Adult_08', 'Male_Adult_12'], pedF: ['Female_Adult_01', 'Female_Adult_05', 'Female_Adult_08', 'Female_Adult_12'],
+};
+const RBT = {}; let RB_OK = false;
+const rbHas = n => RB_OK && !!RBT[n];
+const rbPick = (set, r) => { const a = RB_SETS[set].filter(n => RBT[n]); return a.length ? a[Math.floor(r() * a.length) % a.length] : null; };
+let rbLoader = null;
+async function rbLoad(name) {
+  if (!rbLoader) {
+    const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+    rbLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  }
+  const g = await rbLoader.loadAsync(new URL('../assets/characters/rocketbox/' + name + '.glb', import.meta.url).href);
+  // texture cap per tier (own loader: assets.js would cap anything under 2 m at 512 px on High)
+  const hero = name === RB_SETS.owner[0], cap = tierName === 'low' ? (hero ? 1024 : 256) : tierName === 'medium' ? (hero ? 1024 : 512) : 4096;
+  const jobs = [];
+  g.scene.traverse(o => { if (!o.isMesh) return; for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) { const t = o.material[k], im = t && t.image; if (!im || Math.max(im.width, im.height) <= cap) continue;
+    if (t.userData.rbScaled) continue; t.userData.rbScaled = true; const s = cap / Math.max(im.width, im.height);
+    jobs.push(createImageBitmap(im, { resizeWidth: Math.round(im.width * s), resizeHeight: Math.round(im.height * s), resizeQuality: 'high' }).then(b => { t.image = b; t.needsUpdate = true; }).catch(() => 0)); } });
+  await Promise.all(jobs);
+  const meshes = []; g.scene.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
+  const t = { rb: true, name, sex: /Female/.test(name) ? 'f' : 'm', scene: g.scene, meshes: {}, hero };
+  for (const m of meshes) { const k = /op/.test(m.material.name) ? 'op' : /head/.test(m.material.name) ? 'head' : 'body'; t.meshes[k] = m; m.userData.rbKind = k;
+    const mt = m.material; if (k === 'body' && mt.emissiveMap) { t.mask = mt.emissiveMap; t.mask.colorSpace = THREE.NoColorSpace; t.mask.needsUpdate = true; mt.emissiveMap = null; mt.emissive.setRGB(0, 0, 0); } }
+  g.scene.updateMatrixWorld(true);
+  // vertex attributes are quantized and still in the FBX Z-up frame; the exact attribute -> scene (metres, y up, +z front)
+  // transform is boneWorld(bind) x boneInverse of any bone. Shirt numbers are projected in that space (centimetres).
+  const bm = t.meshes.body, sk = bm.skeleton, bw = n => sk.bones.find(b => b.name === n).getWorldPosition(new V3()).multiplyScalar(100);
+  const i3 = sk.bones.findIndex(b => b.name === 'spine_03'); t.a2s = new THREE.Matrix4().multiplyMatrices(sk.bones[i3].matrixWorld, sk.boneInverses[i3]);
+  const sp3 = bw('spine_03'); t.lmB = { waistY: bw('spine_01').y, neckY: bw('neck_01').y, cx: sp3.x, cz: sp3.z };
+  t.H = new THREE.Box3().setFromObject(g.scene).max.y;
+  return t;
+}
+async function rbLods(t) {
+  for (const k in t.meshes) { const m = t.meshes[k]; (t.lods || (t.lods = {}))[k] = k === 'op' ? [m.geometry, m.geometry, m.geometry] : await buildLods(m.geometry, k === 'head' ? [.45, .16] : [.35, .12]); }
+}
+// ---- retargeting
+const RB_CHILD = { clavicle_l: 'upperarm_l', upperarm_l: 'lowerarm_l', lowerarm_l: 'hand_l', hand_l: 'middle_01_l', thigh_l: 'calf_l', calf_l: 'foot_l', foot_l: 'ball_l' };
+for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) { RB_CHILD[f + '_01_l'] = f + '_02_l'; RB_CHILD[f + '_02_l'] = f + '_03_l'; }
+for (const k of Object.keys(RB_CHILD)) RB_CHILD[k.replace(/_l$/, '_r')] = RB_CHILD[k].replace(/_l$/, '_r');
+const _rq = new Q(), _rq2 = new Q(), _rp = new V3(), _rs = new V3(), _rm = new THREE.Matrix4();
+function rbPrep(t) {
+  const src = SkeletonUtils.clone(T.m.scene), dst = SkeletonUtils.clone(t.scene);
+  src.updateMatrixWorld(true); dst.updateMatrixWorld(true);
+  const SB = {}, DB = {}; src.traverse(o => { if (o.isBone) SB[o.name] = o; }); dst.traverse(o => { if (o.isBone) DB[o.name] = o; });
+  const order = []; dst.traverse(o => { if (o.isBone && SB[o.name] && !/^rb_|^Bip01$|^root$/.test(o.name)) order.push(o.name); });
+  const wp = (b, v) => b.getWorldPosition(v || new V3());
+  // aim the A-pose limbs, hands, feet and fingers onto the source rest directions
+  for (const n of order) { const c = RB_CHILD[n]; if (!c || !DB[c] || !SB[c]) continue;
+    aimBone(dst, DB[n], DB[c], wp(SB[c]).sub(wp(SB[n])));
+    if (/^hand_/.test(n) && DB['index_01' + n.slice(4)] && DB['pinky_01' + n.slice(4)]) {   // palm roll around the hand axis
+      const sfx = n.slice(4), ax = wp(DB[c]).sub(wp(DB[n])).normalize();
+      const a = wp(DB['index_01' + sfx]).sub(wp(DB['pinky_01' + sfx])), b = wp(SB['index_01' + sfx]).sub(wp(SB['pinky_01' + sfx]));
+      a.addScaledVector(ax, -a.dot(ax)).normalize(); b.addScaledVector(ax, -b.dot(ax)).normalize();
+      let ang = Math.acos(THREE.MathUtils.clamp(a.dot(b), -1, 1)); if (new V3().crossVectors(a, b).dot(ax) < 0) ang = -ang;
+      if (Math.abs(ang) < 1.6) rotBone(dst, DB[n], ax, ang);
+    } }
+  dst.updateMatrixWorld(true);
+  const K = {}, PW = {}, wq = (o, q) => { o.matrixWorld.decompose(_rp, q, _rs); return q; };
+  for (const n of order) K[n] = wq(SB[n], new Q()).invert().multiply(wq(DB[n], new Q()));
+  for (const n of order) { const p = DB[n].parent; if (!order.includes(p.name)) PW[p.name] = wq(p, new Q()); }
+  const restQ = {}; for (const n of order) restQ[n] = DB[n].quaternion.clone();
+  const sp0 = wp(SB.pelvis), dp0 = wp(DB.pelvis);
+  return { src, dst, SB, DB, order, K, PW, restQ, sp0, dp0, ratio: dp0.y / Math.max(.01, sp0.y), pInv: DB.pelvis.parent.matrixWorld.clone().invert() };
+}
+function rbClip(t, name) {
+  const sc = T.m && T.m.clips[name]; if (!sc) return null;
+  const P = t.rt || (t.rt = rbPrep(t)), { SB, DB, order, K, PW } = P;
+  const mixer = new THREE.AnimationMixer(P.src), a = mixer.clipAction(sc); a.play();
+  const fps = 30, N = Math.max(2, Math.round(sc.duration * fps) + 1), times = new Float32Array(N), qv = {}, pv = new Float32Array(N * 3), W = {};
+  order.forEach(n => { qv[n] = new Float32Array(N * 4); W[n] = new Q(); });
+  const S = new Q(), wpos = new V3();
+  for (let i = 0; i < N; i++) {
+    const tt = sc.duration * i / (N - 1); times[i] = tt; a.time = Math.min(tt, sc.duration - 1e-4); mixer.update(0); P.src.updateMatrixWorld(true);
+    for (const n of order) {
+      SB[n].matrixWorld.decompose(_rp, S, _rs); W[n].copy(S).multiply(K[n]);
+      const pn = DB[n].parent.name, pw = W[pn] && order.includes(pn) ? W[pn] : PW[pn];
+      _rq.copy(pw).invert().multiply(W[n]); _rq.toArray(qv[n], i * 4);
+    }
+    SB.pelvis.getWorldPosition(wpos).sub(P.sp0).multiplyScalar(P.ratio).add(P.dp0).applyMatrix4(P.pInv); wpos.toArray(pv, i * 3);
+  }
+  a.stop(); mixer.uncacheRoot(P.src);
+  const tracks = order.map(n => new THREE.QuaternionKeyframeTrack(n + '.quaternion', times, qv[n]));
+  tracks.push(new THREE.VectorKeyframeTrack('pelvis.position', times, pv));
+  return new THREE.AnimationClip(name, sc.duration, tracks);
+}
+function rbEnsure(t) {
+  if (t.ready) return; t.ready = true;
+  t.clips = new Proxy({}, { get(o, k) { if (typeof k !== 'string') return undefined; if (k in o) return o[k]; const c = rbClip(t, k); if (c) o[k] = c; return c; },
+    has(o, k) { return k in o || !!(T.m && T.m.clips[k]); } });
+  measure(t);
+}
+// ---- materials: PBR from the converted maps; kit recolour + numbers on the shirt; wardrobe mask output for the crowd bake
+function rbMaterial(t, kind, look, mesh) {
+  const src = mesh.material, hero = !!look.hero, P = hero ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  const m = new P({ name: src.name, map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, metalnessMap: null, roughness: 1, metalness: 0,
+    side: kind === 'op' ? THREE.DoubleSide : THREE.FrontSide, alphaTest: kind === 'op' ? (hero ? .42 : .5) : 0, transparent: false });
+  if (src.normalScale) m.normalScale.copy(src.normalScale);
+  if (kind === 'op') { m.normalMap = null; m.roughness = .55; m.envMapIntensity = .6; return m; }
+  if (hero) {   // skin and wool sheen; a soft wrap on the head (cheap subsurface stand-in)
+    m.sheen = kind === 'head' ? .22 : .5; m.sheenRoughness = kind === 'head' ? .45 : .75; m.sheenColor = new THREE.Color(kind === 'head' ? 0xe8b0a0 : 0x6a7088);
+    m.specularIntensity = kind === 'head' ? .55 : .35;
+  }
+  const kit = look.kit, U = m.userData.u = {
+    uMask: { value: t.mask || null }, uMode: { value: kit ? 1 : 0 }, uMaskMode: { value: 0 }, uWrap: { value: kind === 'head' ? (hero ? .35 : .2) : 0 },
+    uTop: { value: new THREE.Color(kit ? kit.top : 0x808080) }, uBottom: { value: new THREE.Color(kit ? kit.bottom : 0x808080) }, uSock: { value: new THREE.Color(kit ? (kit.sock ?? kit.bottom) : 0x808080) },
+    uK: { value: new THREE.Vector3(kit ? 1 : 0, kit && kit.bottom != null ? 1 : 0, kit && kit.sock != null ? 1 : 0) },
+    uNum: { value: new THREE.Vector4(look.number || 0, t.lmB.waistY + 9, t.lmB.neckY - 6, 0) }, uNumB: { value: new THREE.Vector2(t.lmB.cx, t.lmB.cz) }, uA2S: { value: t.a2s }, uNumCol: { value: new THREE.Color(kit && kit.num != null ? kit.num : 0xffffff) }, uNumTex: { value: NUMTEX },
+  };
+  const useMask = kind === 'body' && !!t.mask;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    if (useMask) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBindRB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindRB = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      uniform sampler2D uMask, uNumTex; uniform float uMode, uMaskMode, uWrap; uniform vec3 uTop, uBottom, uSock, uK, uNumCol; uniform vec4 uNum; uniform vec2 uNumB; uniform mat4 uA2S;
+      ${useMask ? 'varying vec3 vBindRB;' : ''}`);
+    if (useMask) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+      vec4 rbT = texture2D(map, vMapUv); vec4 rbM = texture2D(uMask, vMapUv);
+      vec3 rbC = rbT.rgb; float rbL = dot(rbT.rgb, vec3(.2126, .7152, .0722));
+      float rbTop = smoothstep(.25, .6, rbM.r) * uK.x, rbBot = smoothstep(.25, .6, rbM.g) * uK.y, rbSock = smoothstep(.25, .6, rbM.b) * uK.z;
+      // knit texture so the flat kit colour does not read as plastic
+      float rbKnit = .94 + .06 * sin(vMapUv.x * 3800.) * sin(vMapUv.y * 3800.);
+      rbC = mix(rbC, uTop * rbKnit, rbTop); rbC = mix(rbC, uBottom * rbKnit, rbBot); rbC = mix(rbC, uSock * rbKnit, rbSock);
+      if (uNum.x > .5) {   // back number (bind space in cm): centred, waist+9 .. neck-6
+        vec3 rbB = (uA2S * vec4(vBindRB, 1.)).xyz * 100.; rbB.x -= uNumB.x; rbB.z -= uNumB.y;
+        vec2 nuv = vec2(rbB.x / 26. + .5, (rbB.y - uNum.y) / (uNum.z - uNum.y));
+        float inB = rbTop * step(rbB.z, -4.) * step(0., nuv.x) * step(nuv.x, 1.) * step(0., nuv.y) * step(nuv.y, 1.);
+        float nm = texture2D(uNumTex, vec2((uNum.x - 1. + 1. - nuv.x) / 16., nuv.y)).a * inB;
+        vec2 cuv = vec2((rbB.x - 9.) / 7. + .5, (rbB.y - (uNum.z - 5.)) / 7. + .5);
+        float inC = rbTop * step(4., rbB.z) * step(0., cuv.x) * step(cuv.x, 1.) * step(0., cuv.y) * step(cuv.y, 1.);
+        float cm = texture2D(uNumTex, vec2((uNum.x - 1. + cuv.x) / 16., cuv.y)).a * inC;
+        rbC = mix(rbC, uNumCol, max(nm, cm));
+      }
+      diffuseColor *= vec4(rbC, 1.);`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      if (uMaskMode > 1.5) gl_FragColor = vec4(rbM.rgb, 1.); else if (uMaskMode > .5) gl_FragColor = vec4(clamp(rbM.r, 0., 1.), 0., clamp(rbM.g + rbM.b, 0., 1.), 1.);`);
+    else sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (uMaskMode > .5) gl_FragColor = vec4(0., 0., 0., 1.);');
+    if (U.uWrap.value > 0) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      // skin: a little light wraps past the terminator and picks up a warm tint (subsurface stand-in)
+      reflectedLight.directDiffuse += reflectedLight.indirectDiffuse * vec3(.55, .22, .14) * uWrap;`);
+  };
+  m.customProgramCacheKey = () => 'omRB2' + (hero ? 'P' : 'S') + (useMask ? 'M' : '') + (U.uWrap.value > 0 ? 'W' : '');
+  return m;
+}
+function rbSetColors(rig, c) {
+  for (const m of rig.meshes) { const U = m.material.userData.u; if (!U) continue;
+    if (c.top != null) { U.uTop.value.set(c.top); U.uK.value.x = c.topK ?? 1; } if (c.bottom != null) { U.uBottom.value.set(c.bottom); U.uK.value.y = c.bottomK ?? 1; }
+    if (c.sock != null) { U.uSock.value.set(c.sock); U.uK.value.z = 1; } if (c.number != null) U.uNum.value.x = c.number; }
 }
 
 /* ------------------------------------------------------------------ people wrappers (legacy groups) */
@@ -538,6 +720,7 @@ const CR_V = 4, CR_A = 8, CR_F = 16;
 const CR_VARIANTS = [{ sex: 'm', hair: ['Hair_SimpleParted'], hairColor: HAIRC[1], skin: 1 }, { sex: 'm', hair: ['Hair_Buzzed', 'Hair_Beard'], hairColor: HAIRC[0], skin: 1 },
   { sex: 'f', hair: ['Hair_Long'], hairColor: HAIRC[3], skin: 1 }, { sex: 'f', hair: ['Hair_Buns'], hairColor: HAIRC[0], skin: 1 }];
 const BAKE_TOP = 0xb4b4b4, BAKE_BOT = 0x808080;
+const RB_CROWD = ['Male_Adult_06', 'Male_Adult_12', 'Female_Adult_01', 'Female_Adult_08'];   // crowd impostors baked from Rocketbox bodies
 function bakeCrowd(renderer) {
   const [cw, ch] = tier.cell, cols = 32, rows = Math.ceil(CR_V * CR_A * CR_F / cols);
   const mk = srgb => { const rt = new THREE.WebGLRenderTarget(cols * cw, rows * ch, { depthBuffer: true }); rt.texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.anisotropy = 4; return rt; };
@@ -550,7 +733,8 @@ function bakeCrowd(renderer) {
   const frames = []; for (let i = 0; i < 4; i++) frames.push(['Idle_Loop', i / 4]); for (let i = 0; i < 8; i++) frames.push(['cheer', i / 8]); frames.push(['groan', 0], ['groan', .5], ['clap', 0], ['clap', .25]);
   renderer.autoClear = false;
   for (const rt of [colRT, maskRT]) { renderer.setRenderTarget(rt); renderer.setClearColor(rt === colRT ? 0x5a4a40 : 0, 0); renderer.clear(); }
-  CR_VARIANTS.forEach((vlook, vi) => {
+  const VAR = RB_OK && RB_CROWD.every(rbHas) ? RB_CROWD.map(n => ({ rb: n, sex: /Female/.test(n) ? 'f' : 'm', kit: { top: BAKE_TOP, bottom: BAKE_BOT } })) : CR_VARIANTS;
+  VAR.forEach((vlook, vi) => {
     const rig = new Rig({ ...vlook, top: BAKE_TOP, bottom: BAKE_BOT, shoe: 0x262626, sleeve: 'short', legs: 'long', height: vlook.sex === 'm' ? 1.81 : 1.77 });
     rig.root.scale.setScalar(1); rig.root.rotation.y = 0; sc.add(rig.root); rig.meshes.forEach(m => m.frustumCulled = false);
     const origMats = rig.meshes.map(m => m.material);
@@ -660,7 +844,7 @@ function updateCrowd(dt, t, ctx) {
 let poolTimer = 0;
 function updatePool(dt, ctx) {
   const cam = ctx.camera, P = CROWD.pool;
-  while (P.length < tier.pool) { const r = rngOf(500 + P.length); const rig = new Rig({ ...randLook(r), sleeve: 'short', height: 2.04 }); const g = new THREE.Group(); g.add(rig.root); g.visible = false; ctx.scene.add(g); P.push({ g, rig, idx: -1 }); }
+  while (P.length < tier.pool) { const r = rngOf(500 + P.length); const rig = new Rig({ ...randLook(r), sleeve: 'short', height: 2.04, kit: { top: 0x808080 } }); const g = new THREE.Group(); g.add(rig.root); g.visible = false; ctx.scene.add(g); P.push({ g, rig, idx: -1 }); }
   while (P.length > tier.pool) { const p = P.pop(); if (p.idx >= 0) { CROWD.hidden[p.idx] = 0; CROWD.dirty = true; } ctx.scene.remove(p.g); p.rig.dispose(); }
   if (!P.length) return;
   poolTimer -= dt;
@@ -674,7 +858,7 @@ function updatePool(dt, ctx) {
     for (const i of want) {
       if (used.has(i)) continue; const p = P.find(q => q.idx < 0); if (!p) break;
       p.idx = i; CROWD.hidden[i] = 1; CROWD.dirty = true; const L = CROWD.look[i];
-      applyLook(p.rig.body.material, p.rig.T, { ...p.rig.look, top: L.top, bottom: L.bot, skin: L.sk });
+      if (p.rig.rb) rbSetColors(p.rig, { top: L.top }); else applyLook(p.rig.body.material, p.rig.T, { ...p.rig.look, top: L.top, bottom: L.bot, skin: L.sk });
       const q = CROWD.pos[i]; p.g.position.copy(q); p.g.rotation.y = Math.atan2(-q.x, -q.z); p.g.visible = true;
       p.rig.root.rotation.y = 0; p.away = L.away; p.thr = CROWD.info[i * 4 + 3];
     }
@@ -1019,7 +1203,8 @@ const MATCH = { refs: [], ballPrev: null, ballV: new V3(), live: false, cele: 0,
 function makeLook(role, i, r) {
   const k = KIT[role], sex = 'm';
   return { sex, skin: Math.floor(r() * 5), hair: pick(r, HAIR_STYLES.m), hairColor: pick(r, HAIRC.slice(0, 5)), top: k.top, bottom: k.bottom, sock: k.sock, acc: k.acc,
-    num: k.num, number: role === 'referee' ? 0 : i + 1, glove: k.glove, build: 'athletic', cloth: .65, shoe: pick(r, [0x111111, 0xf2f2f2, 0xFFC857, 0xFF5D5D, 0x1B2540]), sleeve: 'short', legs: 'short', height: PERSON_H * PLAYER_SCALE, physical: tierName === 'cinematic' };
+    num: k.num, number: role === 'referee' ? 0 : i + 1, glove: k.glove, build: 'athletic', cloth: .65,
+    rb: RB_OK ? rbPick('kit', r) : null, kit: { top: k.top, bottom: k.bottom, sock: k.sock, num: k.num }, shoe: pick(r, [0x111111, 0xf2f2f2, 0xFFC857, 0xFF5D5D, 0x1B2540]), sleeve: 'short', legs: 'short', height: PERSON_H * PLAYER_SCALE, physical: tierName === 'cinematic' };
 }
 function buildMatch(ctx) {
   const r = rngOf(2024);
@@ -1084,8 +1269,8 @@ function diveUpdate(w, dt) {
 /* ------------------------------------------------------------------ staff (static, visual only) */
 function buildStaff(ctx) {
   const r = rngOf(31), add = (x, z, ry, look, state) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; g.name = 'om-staff'; ctx.scene.add(g); const w = wrapPerson(g, look, 'staff'); w.rig.setState(state); w.static = true; return w; };
-  for (const x of [-38, -29, -20]) add(x + 1.2, 65.4, Math.PI, { ...randLook(r), top: 0x1B2540, bottom: 0x2a2c30, sleeve: 'short', acc: 0x17C3B2 }, x === -29 ? 'Interact' : 'Idle_Talking_Loop');
-  for (const sx of [-1, 1]) add(sx * 6.5, 53.5, Math.PI + sx * .3, { ...randLook(r), top: 0xF2C230, hivis: true, bottom: 0x1d1f24, sleeve: 'long' }, 'Idle_Loop');
+  for (const x of [-38, -29, -20]) add(x + 1.2, 65.4, Math.PI, { ...randLook(r), top: 0x1B2540, bottom: 0x2a2c30, sleeve: 'short', acc: 0x17C3B2, kit: { top: 0x1B2540 } }, x === -29 ? 'Interact' : 'Idle_Talking_Loop');
+  for (const sx of [-1, 1]) add(sx * 6.5, 53.5, Math.PI + sx * .3, { ...randLook(r), top: 0xF2C230, hivis: true, bottom: 0x1d1f24, sleeve: 'long', rb: RB_OK ? rbPick('security', r) : null, kit: null }, 'Idle_Loop');
 }
 
 /* ------------------------------------------------------------------ spawn API for interiors */
@@ -1114,6 +1299,11 @@ function spawn(kind = 'pedestrian', opts = {}) {
     look.shoe = pick(r, [0x1a1a1a, 0x2b1a10, 0x3a2a1e]);
   }
   if (!look.build) look.build = opts.build || (KIT[kind] ? 'athletic' : kind === 'owner' ? 'average' : buildFor(r));
+  if (RB_OK && !KIT[kind] && kind !== 'owner') {   // Rocketbox wardrobe per role
+    const f = look.sex === 'f', set = /^(reporter|press|guest|vip|suit|business)$/.test(kind) || (of && of.jacket != null) ? (f ? 'bizF' : 'bizM') : kind === 'steward' ? 'security'
+      : /^(physio|medical|doctor)$/.test(kind) ? 'medical' : (f ? 'pedF' : 'pedM');
+    look.rb = rbPick(set, r) || look.rb; look.kit = kind === 'vendor' || kind === 'staff' ? { top: 0x1B2540 } : kind === 'fan' ? { top: look.top } : null;
+  }
   const g = new THREE.Group(); g.name = 'om-spawn-' + kind; const rig = new Rig(look); g.add(rig.root);
   g.userData.forward = -1;   // spawned people face local -z (the rig root is turned by PI); seat with that in mind
   const pose = { idle: 'Idle_Loop', talk: 'Idle_Talking_Loop', sit: 'Sitting_Idle_Loop', sitTalk: 'Sitting_Talking_Loop', type: 'Sitting_Talking_Loop', cheer: 'cheer', clap: 'clap', dejected: 'dejected', drive: 'Driving_Loop', serve: 'Interact', ready: 'gk_ready' }[opts.pose || 'idle'] || opts.pose;
@@ -1138,7 +1328,7 @@ const attached = g => { let p = g; while (p.parent) p = p.parent; return !!p.isS
 
 /* ------------------------------------------------------------------ owner (the player avatar) */
 const OWNER_LOOK = () => ({ sex: 'm', skin: 1, hair: ['Hair_SimpleParted'], hairColor: 0x2a1c12, top: 0x1d2741, bottom: 0x1d2741, suit: true, shirt: 0xf3f1ec, tie: 0xE0524C, build: 'average',
-  shoe: 0x2b1a10, sleeve: 'long', legs: 'long', physical: true });
+  shoe: 0x2b1a10, sleeve: 'long', legs: 'long', physical: true, rb: rbHas(RB_SETS.owner[0]) ? RB_SETS.owner[0] : null, hero: true });
 let OWNER = null;
 const _hq = new Q(), _hv = new V3();
 const _hv2 = new THREE.Vector3();
@@ -1157,21 +1347,106 @@ function ownerHeadLook(dt, ctx) {
   for (const [b, f] of [[neck, .4], [head, .6]]) if (b) rotBone(rig.root, b, new V3(0, 1, 0), w.headLook * f);
 }
 
+/* ------------------------------------------------------------------ owner sitting (main.js SIT: playerSit / playerStand / playerStood) */
+const _sp = new V3();
+function sitPelvis(t) {   // pelvis position of the sitting pose relative to the unscaled rig root (cached per template)
+  if (t._sitPel) return t._sitPel;
+  const rig = SkeletonUtils.clone(t.scene), mx = new THREE.AnimationMixer(rig), c = t.clips.Sitting_Idle_Loop; if (!c) return null;
+  const a = mx.clipAction(c); a.play(); mx.update(0); rig.updateMatrixWorld(true);
+  const pel = rig.getObjectByName('pelvis'); t._sitPel = pel.getWorldPosition(new V3()); a.stop(); mx.uncacheRoot(rig); return t._sitPel;
+}
+function ownerSit(seat) {
+  if (!OWNER || !seat) return; const rig = OWNER.rig, p = sitPelvis(rig.T); if (!p) return;
+  const s = rig.scale, gy = OWNER.group.position.y, clear = .12;    // pelvis joint ~9 cm above the cushion
+  rig.sitOff = new V3(s * p.x, (seat.y ?? gy + .6) - gy + clear - s * p.y, s * p.z); rig.sitW = rig.sitW || 0; rig.sitTgt = 1; rig.sitRate = 1 / 1.0;
+  rig.setState('Sitting_Idle_Loop'); rig.play('Sitting_Enter', 1.05, .2, true);
+  // a stand seat: hide the crowd figure that occupies it
+  if (CROWD.pos && /^stand/.test(seat.id || '')) { rig.crowdHid = []; CROWD.pos.forEach((q, i) => { if (Math.hypot(q.x - seat.x, q.z - seat.z) < 1 && Math.abs(q.y + .45 - seat.y) < 1.2 && !CROWD.hidden[i]) { CROWD.hidden[i] = 1; rig.crowdHid.push(i); } }); CROWD.dirty = true; }
+}
+function ownerStand(instant) {
+  if (!OWNER) return; const rig = OWNER.rig; rig.setState(null); rig.sitTgt = 0; rig.sitRate = 1 / .9;
+  if (instant) { rig.over = null; rig.sitW = 0; rig.sitOff = null; rig.root.position.set(0, 0, 0); } else rig.play('Sitting_Exit', .95, .15, true);
+}
+function ownerSitUpdate(dt) {
+  if (!OWNER) return; const rig = OWNER.rig; if (!rig.sitOff) return;
+  rig.sitW += Math.sign(rig.sitTgt - rig.sitW) * Math.min(Math.abs(rig.sitTgt - rig.sitW), dt * rig.sitRate);
+  const k = THREE.MathUtils.smoothstep(rig.sitW, 0, 1); rig.root.position.copy(rig.sitOff).multiplyScalar(k);
+}
+
+/* ------------------------------------------------------------------ owner driving (user request 2026-12-16: the driver stays visible)
+ main.js still hides the player group while driving and owns all driving / exit logic; on vehicleEnter the owner's rig root is
+ re-parented to the vehicle group at a per-style driver-seat offset (left side, on the cushion, facing forward), holds
+ Sitting_Idle_Loop at speed 0 (no walk cycles from the vehicle's motion) and reaches for the wheel with a 2-bone arm IK.
+ vehicleExit puts the rig back under the player group (main.js has already placed the player at its usual exit spot). */
+function driverSeat(car) {
+  if (car.style === 'cart') return { seat: new V3(-.42, 1.2, .45), wheel: new V3(-.42, 1.6, -.42), wr: .2 };
+  const S = STYLES[car.style] || STYLES.sedan, hw = car.W / 2, gz0 = S.green[0][0];
+  return { seat: new V3(-hw * .42, Math.min(S.belt - .45, S.roof - 1.33), gz0 + 1.28), wheel: new V3(-hw * .42, S.belt + .18, gz0 + .95), wr: .17 };
+}
+const _ik = { s: new V3(), e: new V3(), h: new V3(), t: new V3(), u: new V3(), n: new V3(), pole: new V3(), m: new THREE.Matrix4() };
+function armIK(root, up, lo, hand, T, pole) {
+  const S = up.getWorldPosition(_ik.s), E = lo.getWorldPosition(_ik.e), H = hand.getWorldPosition(_ik.h);
+  const a = S.distanceTo(E), b = E.distanceTo(H); let d = S.distanceTo(T); if (a < 1e-4 || b < 1e-4) return;
+  d = THREE.MathUtils.clamp(d, Math.abs(a - b) + 1e-3, (a + b) * .995);
+  const u = _ik.u.copy(T).sub(S).normalize(), n = _ik.n.copy(pole).addScaledVector(u, -pole.dot(u)).normalize();
+  const ca = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
+  const Ep = new V3().copy(S).addScaledVector(u, a * ca).addScaledVector(n, a * sa);
+  aimBone(root, up, lo, Ep.clone().sub(S)); aimBone(root, lo, hand, new V3().copy(T).sub(lo.getWorldPosition(new V3())));
+}
+function ownerDriveEnter(v) {
+  if (!OWNER || !v) return; const rig = OWNER.rig, w = OWNER, p = sitPelvis(rig.T); if (!p) return;
+  ownerStand(true); const ds = driverSeat(v.car), sc = rig.scale;
+  w.drv = { v, ds, off: new V3(ds.seat.x + sc * p.x, ds.seat.y + .1 - sc * p.y, ds.seat.z + sc * p.z) };
+  v.group.add(rig.root); rig.root.position.copy(w.drv.off); rig.root.rotation.set(0, Math.PI, 0);
+  rig.setState('Sitting_Idle_Loop'); rig.speed = 0; w.speedS = 0; w.headLook = 0;
+}
+function ownerDriveExit() {
+  if (!OWNER || !OWNER.drv) return; const w = OWNER, rig = w.rig; w.drv = null;
+  w.group.add(rig.root); rig.root.position.set(0, 0, 0); rig.setState(null); rig.over = null; rig.speed = 0; w.speedS = 0;
+  w.prev.copy(w.group.position); w.yaw = w.group.rotation.y; rig.root.rotation.y = Math.PI;
+}
+const _dv = new V3(), _gp = [new V3(), new V3()];
+function ownerDriveUpdate(dt, ctx) {
+  const w = OWNER, rig = w.rig, dr = w.drv, g = dr.v.group;
+  rig.speed = 0; w.speedS = 0; rig.root.position.copy(dr.off); rig.root.rotation.set(0, Math.PI, 0);
+  const d = g.getWorldPosition(_dv).distanceTo(ctx.camera.position); rig.root.visible = d < tier.cull; if (!rig.root.visible) return;
+  rig.setLOD(d); rig.update(dt, d);
+  if (d > 30) return;                       // hands on the wheel (2-bone IK toward two grips on the rim)
+  g.updateMatrixWorld(true); rig.root.updateMatrixWorld(true);
+  const B = n => rig.root.getObjectByName(n), ds = dr.ds;
+  const pel = B('pelvis'); if (!pel) return; const pw = pel.getWorldPosition(new V3()), lx = new V3(1, 0, 0).transformDirection(g.matrixWorld);
+  for (const sfx of ['_l', '_r']) {
+    const up = B('upperarm' + sfx), lo = B('lowerarm' + sfx), hand = B('hand' + sfx); if (!up || !lo || !hand) continue;
+    const side = Math.sign(hand.getWorldPosition(new V3()).sub(pw).dot(lx)) || (sfx === '_l' ? -1 : 1);
+    const T = g.localToWorld(new V3(ds.wheel.x + side * ds.wr * .85, ds.wheel.y - ds.wr * .15, ds.wheel.z));
+    const pole = new V3(side * .6, -1, .3).transformDirection(g.matrixWorld);
+    armIK(rig.root, up, lo, hand, T, pole);
+  }
+}
+
 /* ------------------------------------------------------------------ module */
 const stats = { rigs: 0, tris: {}, calls: {} };
 export default {
   name: 'characters',
   crowd: { excite(level = 1, seconds = 3, side = 'home') { CROWD.pulses.push({ kind: 'exc', lv: level, t: seconds, side }); }, groan(level = 1, seconds = 2.5, side = 'home') { CROWD.pulses.push({ kind: 'groan', lv: level, t: seconds, side }); }, get level() { return CROWD.exc; } },
-  spawn, release, despawn: release, stats, RIGS, CROWD, VEH,
+  spawn, release, despawn: release, stats, RIGS, CROWD, VEH, SkeletonUtils, get __Tm() { return T.m; }, RBT,
   async init(ctx) {
     CTX = ctx; tierName = ctx.quality(); tier = TIERS[tierName] || TIERS.high; TOD = ctx.engine.tod || 'golden';
     const A = ctx.assets, t0 = performance.now();
     const ag = await A.gltf('animations/UAL1_Standard.glb'); if (!ag) throw new Error('animations missing');
     ANIM_PELVIS = ag.scene.getObjectByName('pelvis').position.z;
-    const hairNames = ['Hair_SimpleParted', 'Hair_Buzzed', 'Hair_Beard', 'Hair_Long', 'Hair_Buns', 'Hair_BuzzedFemale'];
-    const hg = await Promise.all(hairNames.map(n => A.gltf(`characters/${n}.glb`))); hairNames.forEach((n, i) => { if (hg[i]) HAIRG[n] = hg[i]; });
-    for (const g of hg) if (g) { let src = null; g.scene.traverse(o => { if (o.isSkinnedMesh && !src) src = o; }); if (src && src.geometry.index) HAIRLOD.set(src.geometry, await buildLods(src.geometry, [.35, .12])); }
-    T.m = await loadTemplate(A, 'm', ag.animations); T.f = await loadTemplate(A, 'f', ag.animations);
+    // Rocketbox avatars (all people seen up close); the Quaternius male stays loaded as the retargeting source (its clips +
+    // synthesized clips), and the full Quaternius set is only built as a fallback if a Rocketbox file is missing
+    const rbNames = [...new Set(Object.values(RB_SETS).flat())];
+    const rbT = await Promise.all(rbNames.map(n => rbLoad(n).catch(e => { console.warn('[characters] rocketbox', n, e); return null; })));
+    for (const t of rbT) if (t) { await rbLods(t); RBT[t.name] = t; }
+    RB_OK = Object.keys(RBT).length > 0; const rbAll = rbT.every(Boolean); stats.rocketbox = Object.keys(RBT).length;
+    if (!rbAll) {
+      const hairNames = ['Hair_SimpleParted', 'Hair_Buzzed', 'Hair_Beard', 'Hair_Long', 'Hair_Buns', 'Hair_BuzzedFemale'];
+      const hg = await Promise.all(hairNames.map(n => A.gltf(`characters/${n}.glb`))); hairNames.forEach((n, i) => { if (hg[i]) HAIRG[n] = hg[i]; });
+      for (const g of hg) if (g) { let src = null; g.scene.traverse(o => { if (o.isSkinnedMesh && !src) src = o; }); if (src && src.geometry.index) HAIRLOD.set(src.geometry, await buildLods(src.geometry, [.35, .12])); }
+    }
+    T.m = await loadTemplate(A, 'm', ag.animations, rbAll); if (!rbAll) T.f = await loadTemplate(A, 'f', ag.animations); else T.f = T.m;
     const r = rngOf(7);
     for (const p of ctx.refs.PEOPLE || []) {
       const role = p.userData.role;
@@ -1184,8 +1459,10 @@ export default {
     setCarLights(TOD);
     ctx.bus.on('playerJump', () => { if (OWNER) OWNER.rig.play('Jump_Loop', .62, .06); });
     ctx.bus.on('playerLand', () => { if (OWNER) OWNER.rig.play('Jump_Land', .3, .05); });
-    ctx.bus.on('vehicleEnter', d => { ctx.__driven = VEH.find(v => v.group === d.vehicle) || null; });
-    ctx.bus.on('vehicleExit', () => { ctx.__driven = null; });
+    ctx.bus.on('playerSit', d => ownerSit(d && d.seat)); ctx.bus.on('playerStand', d => ownerStand(d && d.instant));
+    ctx.bus.on('playerStood', () => { if (OWNER) { const r = OWNER.rig; r.sitOff = null; r.sitW = 0; r.root.position.set(0, 0, 0); if (r.crowdHid) { r.crowdHid.forEach(i => CROWD.hidden[i] = 0); r.crowdHid = null; CROWD.dirty = true; } } });
+    ctx.bus.on('vehicleEnter', d => { ctx.__driven = VEH.find(v => v.group === d.vehicle) || null; if (ctx.__driven) ownerDriveEnter(ctx.__driven); });
+    ctx.bus.on('vehicleExit', () => { ctx.__driven = null; ownerDriveExit(); });
     addEventListener('keydown', e => { if (e.code === 'KeyS' || e.code === 'ArrowDown') ctx.__brakeKey = true; });
     addEventListener('keyup', e => { if (e.code === 'KeyS' || e.code === 'ArrowDown') ctx.__brakeKey = false; });
     stats.initMs = Math.round(performance.now() - t0); stats.rigs = RIGS.length;
@@ -1194,6 +1471,7 @@ export default {
     const cp = ctx.camera.position; let fr = (this._f = (this._f || 0) + 1);
     for (const w of PEOPLE) {
       const g = w.group; w.cool -= dt;
+      if (w === OWNER && w.drv) { if (!w.drv.v.group.parent) ownerDriveExit(); else { ownerDriveUpdate(dt, ctx); continue; } }
       if (!g.visible || (g.parent && !g.parent.visible)) { w.prev.copy(g.position); continue; }
       const dx = g.position.x - w.prev.x, dz = g.position.z - w.prev.z; w.prev.copy(g.position);
       let sp = dt > 0 ? Math.hypot(dx, dz) / dt : 0; if (sp > 40) sp = 0; // teleports (fast travel, kickoff reset)
@@ -1209,7 +1487,7 @@ export default {
       w.rig.update(w.rig.acc, d); w.rig.acc = 0;
       if (w.gk) diveUpdate(w, dt);
     }
-    ownerHeadLook(dt, ctx);
+    ownerSitUpdate(dt); ownerHeadLook(dt, ctx);
     for (let i = SPAWNED.length - 1; i >= 0; i--) { const s = SPAWNED[i]; if (!attached(s.g)) { if ((s.age += dt) > 2) { s.rig.dispose(); SPAWNED.splice(i, 1); } continue; } s.age = 0; s.rig.update(dt); s.rig.setLOD(cp.distanceTo(s.g.getWorldPosition(_pv))); }
     try { updateMatch(dt, ctx); } catch (e) { console.warn('[characters] match', e); }
     updateCrowd(dt, t, ctx); updateVehicles(dt, ctx);

@@ -287,7 +287,7 @@ export async function load(ctx) {
   const DZ = -2.25;                                               // desk centre z
   // owner's chair (procedural): five-star base, chrome column, leather seat and high back, arms
   {
-    const cz = DZ - 1.25, m0 = mtx(0, 0, cz, Math.PI);           // faces +z (towards the door)
+    const cz = DZ - 1.25, m0 = mtx(0, 0, cz, 0);                 // faces +z (towards the desk/door); was rotated PI (back to the desk), fixed for the sit system
     const at = (geo, mat, x, y, z, ry = 0, rx = 0, rz = 0) => put(geo, mat, m0.clone().multiply(mtx(x, y, z, ry, rx, rz)));
     for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; at(rbox(.07, .06, .5, .02), M.steel, Math.sin(a) * .25, .13, Math.cos(a) * .25, a, -.12); at(new THREE.SphereGeometry(.05, 10, 8), M.black, Math.sin(a) * .5, .05, Math.cos(a) * .5); }
     at(new THREE.CylinderGeometry(.04, .05, .5, 16), M.steel, 0, .42, 0);
@@ -552,6 +552,10 @@ export async function load(ctx) {
     group,
     spawn: { x: WX(0), y: y0, z: WZ(2.9), yaw: 0 },
     exits: [{ x: WX(0), z: WZ(hd - .5), r: 1.3, label: 'Take the lift down' }],
+    // sittable seats for main.js SIT (seat top y, facing yaw in the player convention: forward = (-sin yaw, -cos yaw))
+    seats: [{ id: 'desk-chair', x: WX(0), y: y0 + .79, z: WZ(DZ - 1.25), yaw: Math.PI, floor: y0 },
+      { id: 'sofa-a', x: WX(LX + 1.5), y: y0 + .6, z: WZ(LZ - .55), yaw: Math.PI / 2, floor: y0 }, { id: 'sofa-b', x: WX(LX + 1.5), y: y0 + .6, z: WZ(LZ + .55), yaw: Math.PI / 2, floor: y0 },
+      { id: 'armchair-n', x: WX(LX), y: y0 + .56, z: WZ(LZ - 2.05), yaw: Math.PI, floor: y0 }, { id: 'armchair-s', x: WX(LX), y: y0 + .56, z: WZ(LZ + 1.95), yaw: 0, floor: y0 }],
     triggers: [
       { id: 'desk', x: WX(0), z: WZ(DZ + 1.35), r: 1.6, label: 'Check the club finances', panel: 'finance' },
       { id: 'trophies', x: WX(hw - 1.4), z: WZ(TZ), r: 1.5, label: 'Review the season', panel: 'season' },

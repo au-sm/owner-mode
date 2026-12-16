@@ -190,8 +190,8 @@ class Engine {
     P.render = new RenderPass(this.scene, this.camera); c.addPass(P.render);
     if (T.ao) {
       const g = new GTAOPass(this.scene, this.camera, w, h);
-      g.output = GTAOPass.OUTPUT.Default; g.blendIntensity = .9;
-      g.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.2, thickness: 1.2, scale: 1, samples: T.ao.samples, distanceFallOff: 1, screenSpaceRadius: false });
+      g.output = GTAOPass.OUTPUT.Default; g.blendIntensity = .75;
+      g.updateGtaoMaterial({ radius: .6, distanceExponent: 1.2, thickness: 1.2, scale: 1, samples: T.ao.samples, distanceFallOff: 1, screenSpaceRadius: false });
       g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
       // transparent meshes, sprites, sky and anything tagged noAO stay out of the AO G-buffer
       const ov = g._overrideVisibility.bind(g);

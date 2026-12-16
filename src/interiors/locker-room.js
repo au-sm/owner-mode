@@ -436,6 +436,8 @@ export async function load(ctx) {
     group,
     spawn: { x: ox + 6.75, y: OY, z: oz + 4.4, yaw: 0 },
     exits: [{ x: ox + 6.75, z: oz + 6.2, r: 1.6, label: 'Back outside' }],
+    // sittable bench places for main.js SIT (the ones this tier's players do not use)
+    seats: SEATS.slice(Math.min(nActors, actors.length || nActors)).filter(s => s.pose === 'sit').map(s => ({ id: 'bench-' + s.slot, x: ox + s.x, y: OY + .68, z: oz + s.z, yaw: s.ry + Math.PI, floor: OY })),
     triggers: [
       { id: 'tactics', x: ox + TB[0], z: oz + TB[1] + 1.6, r: 1.9, label: 'Team talk and kick off', onUse: useWalk },
       { id: 'tunnel', x: ox, z: oz - 6.4, r: 1.8, label: 'Lead the team out', onUse: useWalk },

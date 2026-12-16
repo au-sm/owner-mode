@@ -73,3 +73,39 @@ Parked lot (26 legacy spots) merged into 3 draws (paint, glass, trim).
 - The base bodies are a stylized athletic build; clothing is shader-painted plus inflation, not separate cloth meshes.
   Asset request (optional, CC0): Quaternius "Universal Base Characters" outfit/clothing add-ons if a clothed pack is
   available, for true jacket/trouser silhouettes.
+
+## Rocketbox avatars (2026-12-16, user-approved MIT exception)
+People seen up close now use 17 Microsoft Rocketbox avatars (`assets/characters/rocketbox/*.glb`, 10 MB, MIT; licence
+in `assets/CREDITS.md` and `characters/rocketbox/LICENSE.md`). The Quaternius bodies are still loaded as the animation
+source (T.m) and as the fallback if any Rocketbox file fails to load (then the old path runs unchanged).
+- Sets (`RB_SETS` in characters.js): owner `Business_Male_02` (hero: head 2K, body/hair 1K, MeshPhysical with sheen);
+  players/referee `Sports_Male_02/03` (kit recolour); suits/press/guests `Business_Male_01/03`, `Business_Female_01/04`;
+  stewards `Security_Male_01`; physio/medical kinds `Medical_Male_01` (no interior spawns that kind yet); pedestrians
+  `Male_Adult_01/06/08/12`, `Female_Adult_01/05/08/12`; crowd impostor atlas baked from `Male_Adult_06/12`,
+  `Female_Adult_01/08`.
+- Conversion (scratch tooling, not shipped): FBX+TGA -> glTF in headless Chromium (FBXLoader/TGALoader/GLTFExporter),
+  Bip01 bones renamed to the UE/Quaternius names (pelvis, spine_01..03, neck_01, Head, clavicle/upperarm/lowerarm/hand,
+  thigh/calf/foot/ball, fingers; the rest rb_*), 9 interleaved material groups re-indexed to 2-3 (one draw each),
+  spec -> roughness, then glTF-Transform weld, WebP (mask lossless), meshopt. Positions stay in the FBX Z-up cm frame
+  inside the skin bind; `t.a2s` = bone.matrixWorld x boneInverse maps attribute space to scene space for the numbers.
+- Wardrobe mask in the body emissive slot (cleared at load): kits R shirt / G shorts / B socks, casual R top / G bottom.
+  Built per triangle by dominant bone, UV-island vote for pelvis triangles, forced regions by bind height (Z, cm:
+  thigh > 66 = shorts, inner arm > 112 = shirt), skin colour test, 3 px dilation. Shader: flat colour x knit term,
+  smoothstep(.25,.6) mask, back number + small chest number from the NUMTEX atlas, `uMaskMode` 1/2 debug views.
+  Kit avatars: the dark occlusion baked on the upper thighs under the original black shorts is lifted in the colour map.
+- Retarget (lazy per clip): target A-pose limbs aimed onto the source rest directions (palm roll for hands), per frame
+  T_world = S_world x K, K = inv(S_rest) x T_aligned_rest; pelvis translation scaled by hip-height ratio; 30 fps bake.
+- Texture caps (own GLTFLoader, not assets.js): low 256 (hero 1024), medium 512 (hero 1024), high/cinematic full.
+  LODs: meshopt simplifier body [.35,.12], head [.45,.16]; hair hidden at LOD2 except the hero. Pool/release unchanged.
+- synth() fix: rest pose restored before each sample (the synthesized kick/celebrate clips used to fold the torso ~70
+  degrees through accumulated rotations; this also fixed the old Quaternius players).
+- Sitting (main.js SIT system): bus `playerSit` / `playerStand` / `playerStood`; the owner rig root is offset so the
+  Sitting_Idle_Loop pelvis lands 12 cm above the seat top, Sitting_Enter / Sitting_Exit play once (fit to 1.05 / .95 s);
+  stand seats hide the crowd instance under the owner.
+- Driving (user request): on `vehicleEnter` the owner rig root is re-parented to the vehicle group at a per-style
+  driver seat (`driverSeat`: cart x -.42 y 1.2 z .45, wheel at the modelled column; cars x -W/2*.42, y min(belt-.45,
+  roof-1.33), z green[0]+1.28), held in Sitting_Idle_Loop at speed 0 (no walk cycle from vehicle motion), hands on the
+  rim via a 2-bone arm IK within 30 u of the camera. `vehicleExit` re-parents it to the player group at main.js's
+  unchanged exit position. main.js still hides the player group while driving; only the rig moved.
+- Known: GTAO (render.js, radius 1.6) darkens the gaps between kit and skin (shorts hems, waist, armpits) on High;
+  with GTAO off the kits are clean. Hard flood/sun shadows inside the match make overlapping players read very dark.

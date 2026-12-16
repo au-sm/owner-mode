@@ -6,9 +6,9 @@ A browser 3D soccer-club owner game built with three.js: walk, drive the golf ca
 
 ## Controls
 - W A S D / arrows: move (Shift to run)
-- Space: jump
+- Space: jump · E near a chair, bench or seat: sit
 - Mouse drag: turn the camera
 - E: manage the area / interact · F: golf cart or car · V: drone view · P: phone jobs · M: map · N: next match
 
 ## Credits
-All third-party assets are listed in `assets/CREDITS.md` (CC0 sources such as Poly Haven, ambientCG and Quaternius).
+All third-party assets are listed in `assets/CREDITS.md` (CC0 sources such as Poly Haven, ambientCG and Quaternius; people use the MIT-licensed Microsoft Rocketbox avatars).

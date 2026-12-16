@@ -88,3 +88,22 @@ Results (headed Chromium, Metal, 1440x900, High; perf2 -> fix2): walk 58.5 -> 60
 
 
 - 12-16 Controls: camera-relative WASD, Space jump with jump/land animation, mouse-drag camera (main.js, characters.js, index.html help text). Backup src_backup_pre_controls/. smoke.py: 0 errors.
+
+### 2026-12-16 Rocketbox people, sitting, visible driver (game-character-animator)
+- Backups: `src_backup_pre_rocketbox/`, `index_v4_backup.html`.
+- characters.js: Quaternius people replaced by 17 Microsoft Rocketbox avatars (MIT, user-approved exception; 10 MB in
+  `assets/characters/rocketbox/`, CREDITS.md + manifest.json + LICENSE.md): owner, 22 players + GKs + referee (kit
+  recolour + back/chest numbers), stewards, suits/press/guests, pedestrians (4 men, 4 women), crowd impostor bake.
+  Runtime retarget of UAL1 clips, per-tier texture caps, LODs, pooling unchanged. synth() pose accumulation fixed.
+- SIT system (user request): `<kbd>E</kbd>Sit down` within 2.1 u of a seat (office desk chair, sofa, 2 armchairs;
+  suites balcony seats + sofa; free locker benches; free media chairs; 20 plaza benches; 6 north-stand seats).
+  E or any movement key stands up (`<kbd>E</kbd>Stand up` prompt while seated). No jump/cart while seated; camera drag
+  works. Existing E priorities first. main.js + interiors return `seats:[{id,x,y,z,yaw,floor}]`.
+- owner-office.js: the owner's chair was built facing the window with its back to the desk; turned to face the desk.
+- Driving (user request): the owner now rides visibly in the cart / any borrowed car, seated with hands on the wheel;
+  F exit and exit position logic unchanged; cart handling unchanged.
+- Tests: tools/smoke.py + smoke2.py 0 console errors; controls test (ctl/t.py) pass; extended controls test adds sit
+  (E sit, Space blocked, drag, W stands) and drive (rig in cart, Sitting_Idle_Loop, walk weight 0, F exit, walk).
+- High headless 1440x900: plaza walk 77.7 fps / 301 calls / 817K tris (before 71-75 / 276-283 / 841-865K), match
+  74.5 fps / 362 calls / 862K tris (before 76.9 / 341 / 960K).
+- Shots: shots/rocketbox/{before,after,compare}/, compare_sheet.jpg.

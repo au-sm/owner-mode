@@ -545,6 +545,9 @@ export async function load(ctx) {
   return {
     group, spawn,
     exits: [{ x: XC + 1.4, z: ZS - .8, r: 1.4, label: 'Back to the concourse' }],
+    // sittable seats for main.js SIT: balcony seats the guests do not use (0, 1, 5) and the free end of each sofa
+    seats: suites.filter(s => s.open).flatMap(s => [...[0, 1, 5].map(k => ({ id: `balcony-${s.i}-${k}`, x: SEAT_X + .12, y: Y + .7, z: s.z + SEAT_Z[k], yaw: Math.PI / 2, floor: Y })),
+      { id: `sofa-${s.i}`, x: (XG + XC) / 2 - .2 - 1.0, y: Y + .58, z: s.z + 1.0, yaw: Math.PI, floor: Y }]),
     triggers, cameras, bounds, colliders,
     ceiling: Y + HC + .5,
     windowView: true,

@@ -136,7 +136,10 @@ function followPose(c, dt) {
   const fwx = -Math.sin(c.yaw), fwz = -Math.cos(c.yaw);
   const ahead = drv ? clamp(spd * .45, -3, 9) : spd * .12;
   const look = new V3(p.x + fwx * ahead + rx * sh * .5, p.y + (drv ? 1.4 : 1.75), p.z + fwz * ahead + rz * sh * .5);
-  const pos = new V3(p.x + bx * back + rx * sh, p.y + up, p.z + bz * back + rz * sh);
+  // CONTROLS: mouse up/down tilts the boom (pitch 0 = default framing)
+  const pt = clamp(c.pitch || 0, -.35, 1.1), hb = back * Math.cos(pt), vb = up + back * Math.sin(pt);
+  if (pt < 0) look.y += -pt * 4;
+  const pos = new V3(p.x + bx * hb + rx * sh, p.y + vb, p.z + bz * hb + rz * sh);
   if (F.snap) { F.pos.set(pos); F.look.set(look); F.fov.set(fov); F.snap = false; }
   F.pos.step(pos, .12, dt); F.look.step(look, .08, dt); F.fov.step(fov, .35, dt);
   // collision: pull the boom in toward the pivot instantly, let it out on a slower spring
