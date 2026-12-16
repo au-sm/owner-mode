@@ -111,10 +111,12 @@ function segHit(a, b, r) {
   }
   // stadium bowl band (same shape the game uses for walking collision), solid up to the roof line
   const st = C.refs.stadium;
-  if (st) {
-    const e = (x, z, k) => Math.abs(x / (st.RX0 + k * 18)) ** st.NP + Math.abs(z / (st.RZ0 + k * 15)) ** st.NP;
-    const inBand = (x, z) => { if (!(e(x, z, -.05) > 1 && e(x, z, 1.2) < 1)) return false; const t = Math.atan2(Math.sign(z) * Math.abs(z / (st.RZ0 + 9)) ** (st.NP / 2), Math.sign(x) * Math.abs(x / (st.RX0 + 11)) ** (st.NP / 2)); return !st.inGap(t); };
-    if (!inBand(a.x, a.z)) for (let i = 1; i <= 10; i++) { const w = i / 10 * best; const x = lerp(a.x, b.x, w), y = lerp(a.y, b.y, w), z = lerp(a.z, b.z, w); if (y < 24 && inBand(x, z)) { best = Math.max(0, w - .1); break; } }
+  // WALK-IN STADIUM (2026-12-16): the bowl is hollow now (concourse, stands, vomitories). March the boom through the
+  // layout's air columns (src/stadium-layout.js) so the camera stays out of slabs, rakes, walls and the facade.
+  if (st && st.layout) {
+    const SLy = st.layout, n = 14;
+    for (let i = 1; i <= n; i++) { const w = i / n * best; const x = lerp(a.x, b.x, w), y = lerp(a.y, b.y, w), z = lerp(a.z, b.z, w);
+      if (y < 26 && SLy.kOf(x, z) < SLy.KOUT + .1 && SLy.camSolid(x, y, z)) { best = Math.max(0, w - 1.2 / n); break; } }
   }
   return best;
 }
@@ -125,7 +127,10 @@ function followPose(c, dt) {
   const ob = c.ob, drv = !!c.driving, spd = c.spd || 0, R = C.refs;
   const isCart = drv && ob === R.cart, vmax = drv ? (ob.userData.max || 20) : 14;
   const sprint = !drv && Math.abs(spd) > 8;
-  const back = drv ? (isCart ? 7.5 : 9) : 6.5, up = drv ? 3.2 : 2.6, sh = drv ? 0 : .6;
+  // WALK-IN STADIUM: under a ceiling (concourse, tunnels, lift car) the boom shortens and drops, eased by F.indoor
+  const SLy = R.stadium && R.stadium.layout; let ceil = 1e9; if (!drv && SLy) { try { ceil = SLy.ceilingAt(ob.position.x, ob.position.z, ob.position.y + .1) - ob.position.y; } catch (e) { ceil = 1e9; } }
+  F.indoor = (F.indoor ?? 0) + ((ceil < 12 ? 1 : 0) - (F.indoor ?? 0)) * Math.min(1, dt * 2.5); const ind = F.indoor;
+  const back = drv ? (isCart ? 7.5 : 9) : 6.5 - 2.3 * ind, up = drv ? 3.2 : 2.6 - .7 * ind, sh = drv ? 0 : .6;
   let fov = mm2fov(drv ? 24 : sprint ? 24 : 28); if (drv && !RM) fov += 6 * clamp(Math.abs(spd) / vmax, 0, 1);
   const p = ob.position;
   if (!F.init || F.prevOb !== ob || F.look.x.distanceTo(p) > 40) {           // spawn, vehicle swap, fast travel: snap
@@ -148,6 +153,7 @@ function followPose(c, dt) {
   if (f < F.coll.x) F.coll.set(f); else F.coll.step(f, .45, dt);
   const cpos = pivot.clone().lerp(out, F.coll.x); cpos.y += (1 - F.coll.x) * .8;
   cpos.y = Math.max(cpos.y, p.y + .6);
+  if (ceil < 12) cpos.y = Math.min(cpos.y, p.y + Math.max(1.2, ceil - .35));   // WALK-IN STADIUM: never above a low ceiling
   return { pos: cpos, look: F.look.x.clone(), fov: F.fov.x };
 }
 

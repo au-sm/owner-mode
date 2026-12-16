@@ -15,6 +15,12 @@
 
 ## Changelog
 
+### 2026-12-16 Walk-in stadium (stadium agent)
+- New src/stadium-layout.js (shared bowl math + air-column walk model) and src/stadium-interior.js (module 'stadium-interior': 3 gates with turnstiles, ground + upper concourse, 6 kiosks with priced menus, 4 restrooms, 2 stair flights, 4-stop glass lift linked to owner-office/suites, wayfinding, staff/fans).
+- world.js: lower bowl rebuilt with rows/risers, aisles with half steps + handrails, front/mid vomitories and tunnels, facade gate openings. main.js: per-foot height physics (step 0.45 m, jump onto rows), lift keys 1-4, stand seats in SIT, crowd hidden in aisles. cameras.js: air-column occlusion + shorter boom under ceilings.
+- Tests: scratchpad ctl/t_stadium.py 14/14 PASS; t.py, t_sit.py, smoke.py, smoke2.py 0 console errors. High fps: plaza 74.4, concourse 73.3, stands 77.0, upper concourse 73.2.
+- Shots: shots/stadium/before|after, shots/stadium/compare_sheet.jpg; notes in design/environment-notes.md.
+
 ### 2026-12-13 Phase 5 integrate (game-integrator)
 - main.js already loaded world/characters/cameras/audio through the engine contract (init/update/onEvent/setQuality/setTimeOfDay/override) and the interior manager lazy-loads the 4 rooms; verified all hooks fire, no rewiring needed.
 - main.js: added `refs.audioLegacy {crowdG, engG}` so audio.js mutes the legacy noise crowd/engine layers (audio-notes hook 1).

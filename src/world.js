@@ -4,6 +4,7 @@
 // Colliders, AREAS, S, labels, markers, doors and every gameplay position are untouched (read from ctx.refs).
 // Notes, budgets and hooks: design/environment-notes.md
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as SL from './stadium-layout.js';
 
 let T = null, C = null, A = null;
 const U = { uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uWind: { value: 1 } };
@@ -541,27 +542,107 @@ function seatRow(B, t0, t1, n, kBack, y, list, tier) {
       if (arc >= seatW) { arc -= seatW; const c = sp(t, (kf + kBack) / 2); list.push(c[0], y + .45, c[1], Math.atan2(-c[0], -c[1]), tier); } } }
   }
 }
+/* ---------- walk-in lower bowl (2026-12-16) ---------- */
+// t-range algebra: full ranges minus cut lists
+function subR(R, cuts) {
+  let out = R.map(r => r.slice());
+  for (const c of cuts) { const nx = []; for (const r of out) { if (c[1] <= r[0] || c[0] >= r[1]) { nx.push(r); continue; } if (c[0] > r[0]) nx.push([r[0], c[0]]); if (c[1] < r[1]) nx.push([c[1], r[1]]); } out = nx; }
+  return out.filter(r => r[1] - r[0] > 1e-5);
+}
+function interR(A, B) { const out = []; for (const a of A) for (const b of B) { const q = [Math.max(a[0], b[0]), Math.min(a[1], b[1])]; if (q[1] - q[0] > 1e-5) out.push(q); } return out; }
+const segN = (r, N) => Math.max(2, Math.ceil(N * (r[1] - r[0]) / (SL.TB - SL.TA)));
+// top surface profile (k, y) from k0 to k1 along rows (or aisle half steps), with vertical steps
+function topProfile(k0, k1, aisle) {
+  const f = k => k >= SL.KTOP ? SL.DECK : aisle ? SL.aisleY(k) : SL.rowY(SL.rowIdx(k));
+  const bs = []; for (let i = 0; i <= 2 * SL.NROW; i++) bs.push(SL.K0 + i * SL.DK / 2); bs.push(SL.KTOP);
+  const pts = [[k0, f(k0 + 1e-6)]]; let y = pts[0][1];
+  for (const b of bs) { if (b <= k0 + 1e-6 || b >= k1 - 1e-6) continue; const y2 = f(b + 1e-6); if (Math.abs(y2 - y) > 1e-6) { pts.push([b, y], [b, y2]); y = y2; } }
+  pts.push([k1, y]); return pts;
+}
+function seatRowR(B, ranges, kBack, y, list, tier) {
+  const sp = S.sp, seatW = .72, kf = kBack - .028;
+  for (const [ta, tb] of ranges) {
+    const m = segN([ta, tb], 240); if (tb - ta < 1e-4) continue;
+    sweep(B, ta, tb, m, kBack - .004, y + .3, kBack - .012, y + .95, { u: seatW, v0: .5, v1: 1, col: S.seatCol });
+    sweep(B, ta, tb, m, kf, y + .45, kBack - .006, y + .45, { u: seatW, v0: 0, v1: .5, col: S.seatCol });
+    if (list) { let arc = seatW * .5, prev = sp(ta, kf); for (let i = 1; i <= m * 6; i++) { const t = ta + (tb - ta) * i / (m * 6), q = sp(t, kf); arc += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q;
+      if (arc >= seatW) { arc -= seatW; const c = sp(t, (kf + kBack) / 2); list.push(c[0], y + .45, c[1], Math.atan2(-c[0], -c[1]), tier); } } }
+  }
+}
+function buildLowerBowl(CB, SB, seats) {
+  const N = 240, full = [[SL.TA, SL.TB]], AIS = SL.AISLES, PB = new Batch(), RB = new Batch();
+  const rise = 0xd5d0c6, isA = t => !!SL.inRanges(t, AIS);
+  // front wall (pitch side, .875 high so the owner can hop onto row 1), cut at the front vomitories
+  for (const r of subR(full, SL.FV_R)) sweep(CB, r[0], r[1], segN(r, N), 0, 0, 0, SL.Y0, { col: 0xcfcac0 });
+  const cutFor = i => [...AIS, ...(i <= 3 ? SL.FV_R : []), ...(i >= 8 && i <= 12 ? SL.MV_R : [])];
+  const E = []; for (let i = 0; i < SL.NROW; i++) E.push(subR(full, cutFor(i)));
+  for (let i = 0; i < SL.NROW; i++) {
+    const k0 = i === 0 ? 0 : SL.K0 + i * SL.DK, k1 = SL.K0 + (i + 1) * SL.DK, y = SL.rowY(i), yN = i < SL.NROW - 1 ? SL.rowY(i + 1) : SL.DECK;
+    for (const r of E[i]) sweep(CB, r[0], r[1], segN(r, N), k0, y, k1, y, {});
+    // riser at k1 = front face of row i+1 (or the back wall): over E[i+1] where row i exists, else from the tunnel ceiling
+    const up = i < SL.NROW - 1 ? E[i + 1] : subR(full, AIS);
+    for (const q of interR(up, E[i])) sweep(CB, q[0], q[1], segN(q, N), k1, y, k1, yN, { col: rise });
+    if (i === 3) for (const q of interR(up, SL.FV_R)) sweep(CB, q[0], q[1], 4, k1, SL.FV_CEIL, k1, yN, { col: rise });
+    if (i === 12) for (const q of interR(up, SL.MV_R)) sweep(CB, q[0], q[1], 4, k1, SL.soffit(k1), k1, yN, { col: rise });
+    // seats (no seats on the mid-vomitory floor row)
+    seatRowR(SB, i === 7 ? subR(E[i], SL.MV_R) : E[i], k1, y, seats, 0);
+  }
+  // stepped aisles: two half steps per row, yellow nosings, centre handrail on posts
+  const hY = k => SL.Y0 + (k - SL.K0) * SL.DY / SL.DK + SL.DY / 4;
+  for (const r of AIS) {
+    const n = 3;
+    for (let h = 0; h < 2 * SL.NROW; h++) {
+      const ka = h === 0 ? 0 : SL.K0 + h * SL.DK / 2, kb = SL.K0 + (h + 1) * SL.DK / 2, y = SL.Y0 + h * SL.DY / 2, yN = h < 2 * SL.NROW - 1 ? y + SL.DY / 2 : SL.DECK;
+      sweep(CB, r[0], r[1], n, ka, y, kb, y, {}); sweep(CB, r[0], r[1], n, kb, y, kb, yN, { col: rise });
+      if (h > 0) sweep(PB, r[0], r[1], n, ka, y + .004, ka + .0035, y + .004, { col: 0xd9b23a });
+      // aisle side faces where the aisle half step stands above the row tread next to it
+      if (h % 2 === 1) for (const te of [r[0], r[1]]) { const out = te === r[0] ? r[0] - 1e-4 : r[1] + 1e-4; if (isA(out) || !SL.inBowlT(out)) continue;
+        const i = h >> 1; const cutHere = cutFor(i).some(c => out >= c[0] && out <= c[1]) && !AIS.some(c => out >= c[0] && out <= c[1]); if (cutHere) continue;
+        endCap(CB, te, [[ka, SL.rowY(i)], [kb, SL.rowY(i)], [kb, y], [ka, y]]); }
+    }
+    sweep(CB, r[0], r[1], n, SL.KTOP, SL.DECK, SL.KF, SL.DECK, {});
+    const tc = (r[0] + r[1]) / 2, a = S.sp(tc, SL.K0 + .02), b = S.sp(tc, SL.KTOP - .02), ya = hY(SL.K0 + .02) + .9, yb = hY(SL.KTOP - .02) + .9;
+    const L = Math.hypot(b[0] - a[0], yb - ya, b[1] - a[1]), mid = new T.Vector3((a[0] + b[0]) / 2, (ya + yb) / 2, (a[1] + b[1]) / 2);
+    const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(b[0] - a[0], yb - ya, b[1] - a[1]).normalize());
+    RB.add(new T.CylinderGeometry(.03, .03, L, 8), new T.Matrix4().compose(mid, q, new T.Vector3(1, 1, 1)));
+    for (let k = SL.K0 + .06; k < SL.KTOP - .02; k += SL.DK * 2.5) { const p = S.sp(tc, k), yy = SL.aisleY(k); RB.add(new T.CylinderGeometry(.025, .025, hY(k) + .9 - yy, 6), M4(p[0], (yy + hY(k) + .9) / 2, p[1])); }
+  }
+  // deck behind the top row (between aisles)
+  for (const r of subR(full, AIS)) sweep(CB, r[0], r[1], segN(r, N), SL.KTOP, SL.DECK, SL.KF, SL.DECK, {});
+  // vomitory trench + tunnel walls (cut faces follow the neighbour's profile: rows or the aisle beside them)
+  const wallAt = (t, pts) => endCap(CB, t, pts.filter((p, i) => !i || Math.abs(p[0] - pts[i - 1][0]) > 1e-7 || Math.abs(p[1] - pts[i - 1][1]) > 1e-7));
+  for (const r of SL.FV_R) {
+    for (const [te, out] of [[r[0], r[0] - 1e-4], [r[1], r[1] + 1e-4]]) {
+      const pr = topProfile(0, SL.KPF, isA(out)); wallAt(te, [[0, 0], [0, SL.Y0], ...pr, [SL.KPF, SL.FV_CEIL], [SL.KI, SL.FV_CEIL], [SL.KI, 0]]);
+    }
+    sweep(CB, r[0], r[1], 6, 0, .006, SL.KI, .006, { col: 0xb8b3aa });                     // trench + tunnel floor
+    sweep(CB, r[0], r[1], 6, SL.KI, SL.FV_CEIL, SL.KPF, SL.FV_CEIL, { col: 0xc9c4ba });      // tunnel ceiling (faces down)
+  }
+  for (const r of SL.MV_R) {
+    for (const [te, out] of [[r[0], r[0] - 1e-4], [r[1], r[1] + 1e-4]]) {
+      const pr = topProfile(SL.KMV0, SL.KPM, isA(out)); wallAt(te, [[SL.KMV0, SL.MEZZ], ...pr, [SL.KPM, SL.soffit(SL.KPM)], [SL.KM, SL.soffit(SL.KM)], [SL.KM, SL.MEZZ]]);
+      wallAt(te, [[SL.KI, SL.MEZZ_UNDER], [SL.KM, SL.MEZZ_UNDER], [SL.KM, SL.MEZZ], [SL.KI, SL.MEZZ]]);
+    }
+    sweep(CB, r[0], r[1], 6, SL.K0 + 8 * SL.DK, SL.MEZZ, SL.KM, SL.MEZZ, {});                // trench floor
+    sweep(CB, r[0], r[1], 6, SL.KM, SL.MEZZ_UNDER, SL.KI, SL.MEZZ_UNDER, { col: 0xc9c4ba }); // bridge underside over the ground concourse
+  }
+  // end caps at the south gap: the stand section with the concourse (ground + upper) left open
+  for (const t of [SL.TA, SL.TB]) wallAt(t, [[0, 0], [0, SL.Y0], ...topProfile(0, SL.KF, false), [SL.KF, SL.soffit(SL.KF)], [SL.KI, SL.soffit(SL.KI)], [SL.KI, 0]]);
+  S.aisleMeshes = [PB, RB];
+}
 function buildStadium(add) {
   const M = S.mats, sp = S.sp, refs = C.refs, GW = .15, tA = Math.PI / 2 + GW, tB = Math.PI / 2 - GW + Math.PI * 2, N = 240;
   const seats = [];
   S.seatCol = new T.Color(0x17c3b2);
   const CB = new Batch(), SB = new Batch(), LB = new Batch();
-  // lower bowl: front wall + parapet, 16 raked rows (treads match the legacy tier tops 1.4/3.5/5.6/7.7 at k .12/.37/.62/.87)
-  const pts = [[0, 0], [0, 1.9], [.026, 1.9], [.026, .875]];
-  for (let j = -1; j <= 14; j++) { const kc = .12 + j * .0625, y = 1.4 + j * .525; pts.push([kc - .03125, y], [kc + .03125, y]); if (j < 14) pts.push([kc + .03125, y + .525]); }
-  pts.push([1.026, 9.9], [1.12, 9.9]);
-  profile(CB, tA, tB, N, [[0, 0], [0, 1.9], [.026, 1.9], [.026, .875]], {});
-  for (let j = -1; j <= 14; j++) {
-    const kc = .12 + j * .0625, y = 1.4 + j * .525, k0 = kc - .03125, k1 = kc + .03125;
-    sweep(CB, tA, tB, N, k0, y, k1, y, {}); sweep(CB, tA, tB, N, k1, y, k1, j < 14 ? y + .525 : 9.9, { col: 0xd5d0c6 });
-    seatRow(SB, tA, tB, N, k1, y, seats, 0);
-  }
-  sweep(CB, tA, tB, N, 1.026, 9.9, 1.12, 9.9, {});
-  sweep(LB, tA, tB, N, 1.02, 8.75, 1.02, 9.85, { u: 70 });
-  const capPts = pts.concat([[1.12, 0]]);
-  endCap(CB, tA, capPts); endCap(CB, tB, capPts);
+  // lower bowl (walk-in stadium 2026-12-16): 16 raked rows from src/stadium-layout.js, low front wall, vomitory cuts,
+  // stepped aisles, trench and tunnel walls, concourse-open end caps. Physics reads the same layout numbers.
+  buildLowerBowl(CB, SB, seats);
+  for (const r of subR([[tA, tB]], SL.AISLES)) sweep(LB, r[0], r[1], segN(r, N), 1.02, 8.75, 1.02, 9.85, { u: 70 });
+  for (const r of SL.AISLES) sweep(LB, r[0], r[1], 2, 1.0225, 9.02, 1.0225, 9.85, { u: 70 });
   // stadium inner floor between pitch run-off and bowl front (concrete moat)
   add(CB.mesh(M.concrete, { name: 'bowl' })); add(SB.mesh(M.seat, { name: 'seats-lower' }));
+  if (S.aisleMeshes) { const [PB, RB] = S.aisleMeshes; const pm = PB.mesh(M.nosing || (M.nosing = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .55, vertexColors: true })), { cast: false, name: 'aisle-nosing' }); if (pm) { pm.userData.noAO = true; add(pm); } add(RB.mesh(M.steel, { name: 'aisle-rails' })); }
   const adMap = S.adTex;
   S.ledMat = adMap ? new T.MeshBasicMaterial({ map: adMap, toneMapped: false, color: 0xdddddd }) : refs.ledM;
   { const lm = LB.mesh(S.ledMat, { cast: false, name: 'led-ribbon' }); lm.userData.noAO = true; add(lm); }
@@ -606,11 +687,12 @@ function buildStadium(add) {
   RG.add(RT.mesh(M.etfe, { name: 'roof-etfe' })); RG.add(RU.mesh(M.white, { name: 'roof-under' })); RG.add(RS.mesh(M.steel, { name: 'roof-steel' }));
   // facade: concourse glass + twisted steel fins (group scaled to the roof height)
   const FG = new T.Group(); FG.name = 'world-facade'; FG.userData.part = 'world'; S.facG = FG; add(FG);
-  const GB = new Batch(); sweep(GB, tA, tB, N, 1.12, 23.8, 1.12, 0, { u: 30, v0: 1, v1: 0 }); sweep(GB, tB - Math.PI * 2, tA, 30, 1.12, 23.8, 1.12, 14, { u: 30, v0: 1, v1: .41 }); sweep(GB, tA, tB, N, 1.115, 9.9, 1.115, 23.8, { u: 30, v0: .41, v1: 1 });
+  const GB = new Batch(); for (const r of subR([[tA, tB]], SL.GATE_R)) sweep(GB, r[0], r[1], segN(r, N), 1.12, 23.8, 1.12, 0, { u: 30, v0: 1, v1: 0 });
+  for (const r of SL.GATE_R) sweep(GB, r[0], r[1], 8, 1.12, 23.8, 1.12, SL.GATE_H + .35, { u: 30, v0: 1, v1: (SL.GATE_H + .35) / 23.8 }); sweep(GB, tB - Math.PI * 2, tA, 30, 1.12, 23.8, 1.12, 14, { u: 30, v0: 1, v1: .41 }); sweep(GB, tA, tB, N, 1.115, 9.9, 1.115, 23.8, { u: 30, v0: .41, v1: 1 });
   FG.add(GB.mesh(M.glass, { name: 'concourse-glass' }));
   const fins = []; { let arc = 0, prev = sp(0, 1.18); for (let i = 1; i <= 4000; i++) { const t = i / 4000 * Math.PI * 2, q = sp(t, 1.18); arc += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q; if (arc >= 2.1) { arc = 0; fins.push(t); } } }
   const fin = new T.BoxGeometry(.2, 1, 1.1); const FI = new T.InstancedMesh(fin, S.mats.fin, fins.length); const o = new T.Object3D();
-  fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18), gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01; const y0 = gap ? 14 : 0;
+  fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18), gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01, gate = SL.inRanges(SL.tnorm(t), SL.GATE_R.map(r => [r[0] - .004, r[1] + .004])); const y0 = gap ? 14 : gate ? SL.GATE_H + .35 : 0;
     o.position.set(q[0], (y0 + 23.8) / 2, q[1]); o.rotation.set(0, Math.atan2(q2[0] - q[0], q2[1] - q[1]) + Math.PI / 2 + Math.sin(t * 9) * .45, 0); o.scale.set(1, 23.8 - y0, 1); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); });
   FI.castShadow = FI.receiveShadow = true; FI.name = 'world-fins'; FG.add(FI);
   // gateway bridge over the south entrance
