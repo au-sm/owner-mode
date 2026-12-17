@@ -5,6 +5,7 @@
 //            cameras:{name:{pos:[x,y,z],look:[x,y,z],fov}}, bounds:[{minX,maxX,minZ,maxZ}], colliders:[{x,z,hw,hd}],
 //            ceiling, windowView, envIntensity, environment, exposure, update?(dt,t,ctx), dispose() }
 // All coordinates are world space. Full documentation: design/engine-notes.md ("Interiors").
+import * as Life from './_life.js';   // build 4: people living in the rooms
 
 // Door positions follow design/brief.md section 11 (south stand = +z side, east = +x). All are walkable ground
 // outside the bowl's collision ring and at least 7 u from the existing area markers.
@@ -49,7 +50,7 @@ export function createInteriorManager(g) {
   // street props and district-wide merged batches stay off: they are behind the walls or too far to read through glass.
   function buildWindowSet(room) {
     const out = []; scene.updateMatrixWorld();
-    const skip = o => { for (let p = o; p; p = p.parent) { if (p === player || p === room.group || SKIP_PARTS.has(p.userData.part)) return true; } return false; };
+    const skip = o => { for (let p = o; p; p = p.parent) { if (p === player || p === room.group || SKIP_PARTS.has(p.userData.part) || (room.skipNames && room.skipNames.includes(p.name))) return true; } return false; };
     scene.traverse(o => {
       if (!(o.isMesh || o.isPoints || o.isSprite) || !o.layers.isEnabled(0) || skip(o)) return;
       let ok = o.userData.part === 'engine-sky' || /^(om-crowd|world-flood-cone)$/.test(o.name);
@@ -118,6 +119,7 @@ export function createInteriorManager(g) {
     catch (e) { console.warn('[interiors] load failed', id, e); }
     if (!room || !room.group) { await setFade(false); busy = false; g.toast('This area is closed right now.'); return false; }
     room.id = id; room.door = door;
+    try { room.life = Life.attach(room, id, ctx); } catch (e) { console.warn('[interiors] life', e); room.life = null; }   // build 4: people living in the room
     room.group.traverse(o => { o.layers.set(LAYER); });
     returnTo = { x: player.position.x, z: player.position.z, yaw: g.getYaw() };
     setLayer(player, true);
@@ -150,6 +152,7 @@ export function createInteriorManager(g) {
   function teardown() {
     const room = active; if (!room) return;
     active = null;
+    try { room.life && room.life.dispose(); } catch (e) { /* ignore */ }
     try { room.dispose && room.dispose(); } catch (e) { console.warn('[interiors] dispose', e); }
     scene.remove(room.group);
     if (room.windowView) setWindowMode(room, false);
@@ -169,7 +172,7 @@ export function createInteriorManager(g) {
     if (active) {
       const t = near(ob, active.triggers, 2.2); if (t) return `<kbd>E</kbd>${t.label}`;
       const x = near(ob, active.exits, 2.2); if (x) return `<kbd>E</kbd>${x.label || 'Back outside'}`;
-      return '';
+      return (active.life && active.life.prompt(ob)) || '';
     }
     const d = near(ob, DOORS, DOOR_R); return d ? `<kbd>E</kbd>Enter ${d.label}` : '';
   }
@@ -179,7 +182,7 @@ export function createInteriorManager(g) {
       const t = near(ob, active.triggers, 2.2);
       if (t) { if (t.panel) ctx.openPanel(t.panel); else if (t.onUse) t.onUse(ctx); bus.emit('interiorUse', { id: active.id, trigger: t.id }); return true; }
       const x = near(ob, active.exits, 2.2); if (x) { exit(); return true; }
-      return false;
+      return !!(active.life && active.life.interact(ob));
     }
     const d = near(ob, DOORS, DOOR_R); if (d) { enter(d.id); return true; }
     return false;
@@ -200,12 +203,14 @@ export function createInteriorManager(g) {
       want.x = Math.min(b.maxX + .1, Math.max(b.minX - .1, want.x)); want.z = Math.min(b.maxZ + .1, Math.max(b.minZ - .1, want.z));
       // wall collision shortened the boom: rise toward the ceiling instead so the player never fills the frame
       const lost = back - Math.hypot(want.x - ob.position.x, want.z - ob.position.z);
-      if (lost > 0) want.y += lost * .7;
+      if (lost > 0) { want.y += lost * .12; R._lost = lost; } else R._lost = 0;   // build 4: stay near eye level (was +.7/u: looked down at the floor)
     }
     if (R.ceiling !== undefined) want.y = Math.min(want.y, R.ceiling - .3);
-    return { want, look: new THREE.Vector3(ob.position.x, y0 + 1.6, ob.position.z) };
+    const ah = 1.2 + (R._lost || 0) * 1.1;   // look past the owner into the room (wider framing when backed against a wall)
+    return { want, look: new THREE.Vector3(ob.position.x - Math.sin(yaw) * ah, y0 + 1.55, ob.position.z - Math.cos(yaw) * ah) };
   }
-  function update(dt, t) { if (active && active.update) { try { active.update(dt, t, ctx); } catch (e) { console.warn('[interiors] update', e); active.update = null; } } }
+  function update(dt, t) { if (active && active.life) { try { active.life.update(dt, player.position); } catch (e) { console.warn('[interiors] life', e); active.life = null; } }
+    if (active && active.update) { try { active.update(dt, t, ctx); } catch (e) { console.warn('[interiors] update', e); active.update = null; } } }
 
   return {
     DOORS, enter, exit, exitNow, prompt, interact, blocked, camera, update,

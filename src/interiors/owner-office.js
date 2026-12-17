@@ -371,6 +371,55 @@ export async function load(ctx) {
     put(new THREE.PlaneGeometry(1.2, 1.5), M.glass, mtx(x, 2.15, hd - .08, Math.PI));
   }
 
+  /* ---------------- build 4: meeting table, bar cart, TV wall, floor lamp, desk phone + papers ---------------- */
+  const XCOL = [];
+  {
+    const u = SC;   // metres -> units
+    // meeting table (walnut top on two steel pedestals) with four leather chairs, east of the desk
+    const MX = 3.2, MZ = 1.65;
+    B(M.walnut, 1.9 * u, .05 * u, .95 * u, MX, .74 * u, MZ, 0, .015);
+    for (const dx of [-.55, .55]) { B(M.steel, .08 * u, .7 * u, .08 * u, MX + dx * u, .36 * u, MZ); B(M.steel, .5 * u, .03 * u, .6 * u, MX + dx * u, .015 * u, MZ); }
+    for (const [cx, cz, ry] of [[-.5, -.75, 0], [.5, -.75, 0], [-.5, .75, Math.PI], [.5, .75, Math.PI]]) {
+      const x = MX + cx * u, z = MZ + cz * u;
+      B(M.leather, .48 * u, .08 * u, .46 * u, x, .46 * u, z, ry, .02); B(M.leather, .48 * u, .5 * u, .07 * u, x, .75 * u, z + (ry ? -.22 : .22) * u, ry, .02);
+      for (const [lx, lz] of [[-.2, -.18], [.2, -.18], [-.2, .18], [.2, .18]]) B(M.steel, .025 * u, .44 * u, .025 * u, x + lx * u, .22 * u, z + lz * u);
+    }
+    for (const [x, z] of [[MX - .25 * u, MZ + .1 * u], [MX + .35 * u, MZ - .12 * u]]) B(M.paper, .21 * u, .006 * u, .3 * u, x, .77 * u, z, Math.random() * .4 - .2);   // papers
+    XCOL.push({ x: (x0 + MX), z: (z0 + MZ), hw: 1.35 * u, hd: 1.0 * u });
+    // bar cart in the south-west corner: brass frame, two glass shelves, bottles and glasses
+    const CX = -hw + .75, CZ = hd - .85;
+    for (const [lx, lz] of [[-.4, -.22], [.4, -.22], [-.4, .22], [.4, .22]]) B(M.brass, .025 * u, .85 * u, .025 * u, CX + lx * u, .43 * u, CZ + lz * u);
+    for (const y of [.25, .8]) B(M.shelfGlass, .84 * u, .015 * u, .48 * u, CX, y * u, CZ);
+    for (let i = 0; i < 5; i++) { const x = CX + (-.3 + i * .15) * u, mat = [M.glass, M.teal, M.brass, M.glass, M.black][i];
+      put(new THREE.CylinderGeometry(.035 * u, .04 * u, .26 * u, 10), mat, mtx(x, (.8 + .14) * u, CZ - .05 * u)); put(new THREE.CylinderGeometry(.012 * u, .02 * u, .08 * u, 8), mat, mtx(x, (.8 + .31) * u, CZ - .05 * u)); }
+    for (let i = 0; i < 3; i++) put(new THREE.CylinderGeometry(.035 * u, .03 * u, .09 * u, 10), M.shelfGlass, mtx(CX + (-.2 + i * .2) * u, (.25 + .05) * u, CZ + .08 * u));
+    XCOL.push({ x: (x0 + CX), z: (z0 + CZ), hw: .6 * u, hd: .4 * u });
+    // floor lamp by the meeting table
+    const FX = 1.75, FZ = hd - .6;
+    B(M.bronze, .3 * u, .02 * u, .3 * u, FX, .01 * u, FZ); B(M.bronze, .025 * u, 1.55 * u, .025 * u, FX, .78 * u, FZ);
+    put(new THREE.CylinderGeometry(.16 * u, .22 * u, .3 * u, 20, 1, true), M.paper, mtx(FX, 1.6 * u, FZ));
+    XCOL.push({ x: (x0 + FX), z: (z0 + FZ), hw: .25 * u, hd: .25 * u });
+    // desk phone and a paper stack on the desk
+    B(M.black, .2 * u, .05 * u, .17 * u, -.75 * u, .79 * u, DZ - .1 * u, .3, .01); B(M.black, .05 * u, .04 * u, .2 * u, -.83 * u, .83 * u, DZ - .1 * u, .3, .01);
+    for (let i = 0; i < 4; i++) B(M.paper, .21 * u, .004 * u, .297 * u, .55 * u, (.765 + i * .005) * u, DZ + .05 * u, .08 * i);
+  }
+  // TV wall (south wall, west of the door): live view of the pitch on a slim screen, own canvas, no batching
+  let tvTex = null;
+  {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 288; const g2 = c.getContext('2d');
+    for (let i = 0; i < 12; i++) { g2.fillStyle = i % 2 ? '#2f7d3a' : '#368a42'; g2.fillRect(i * 512 / 12, 0, 512 / 12 + 1, 288); }
+    g2.strokeStyle = 'rgba(255,255,255,.85)'; g2.lineWidth = 3; g2.strokeRect(24, 20, 464, 248); g2.beginPath(); g2.moveTo(256, 20); g2.lineTo(256, 268); g2.stroke();
+    g2.beginPath(); g2.arc(256, 144, 40, 0, Math.PI * 2); g2.stroke(); g2.strokeRect(24, 84, 60, 120); g2.strokeRect(428, 84, 60, 120);
+    g2.fillStyle = '#17C3B2'; for (const [x, y] of [[150, 110], [190, 170], [230, 130], [300, 150], [340, 100], [380, 190]]) { g2.beginPath(); g2.arc(x, y, 6, 0, 7); g2.fill(); }
+    g2.fillStyle = '#FF5D5D'; for (const [x, y] of [[270, 120], [320, 200], [360, 140], [410, 160], [210, 90]]) { g2.beginPath(); g2.arc(x, y, 6, 0, 7); g2.fill(); }
+    g2.fillStyle = 'rgba(10,14,22,.75)'; g2.fillRect(20, 250, 170, 30); g2.fillStyle = '#fff'; g2.font = 'bold 18px sans-serif'; g2.fillText('LIVE  PITCH CAM', 30, 271);
+    tvTex = T(new THREE.CanvasTexture(c)); tvTex.colorSpace = THREE.SRGBColorSpace;
+    const tvM = T(new THREE.MeshBasicMaterial({ map: tvTex, toneMapped: false })); tvM.color.setScalar(.85);
+    const TVX = -5.3, u = SC;
+    put(rbox(1.75 * u, 1.0 * u, .05, .01), M.black, mtx(TVX, 1.75 * u, hd - .04));
+    const scr = new THREE.Mesh(T(new THREE.PlaneGeometry(1.68 * u, .93 * u)), tvM); scr.position.set(TVX, 1.75 * u, hd - .07); scr.rotation.y = Math.PI; scr.castShadow = false; scr.userData.noAO = true; group.add(scr);
+  }
+
   /* ---------------- bookshelf books (one instanced draw) ---------------- */
   // positions follow the scanned shelf, placed later at BX/BZ facing -x
   const BX = hw - .45, BZ = 3.15;
@@ -570,7 +619,7 @@ export async function load(ctx) {
       kickoff: { pos: [WX(.5), y0 + 2.1, WZ(-hd - 1.2)], look: [0, -2, 0], fov: 39.6 },                        // from the terrace rail
     },
     bounds: [{ minX: WX(-hw + .35), maxX: WX(hw - .35), minZ: WZ(-hd + .35), maxZ: WZ(hd - .3) }],
-    colliders: [
+    colliders: [...XCOL,
       { x: WX(0), z: WZ(DZ), hw: 1.4, hd: .7 }, { x: WX(0), z: WZ(DZ - 1.25), hw: .5, hd: .5 },
       { x: WX(LX + 1.55), z: WZ(LZ), hw: .5, hd: 1.2 }, { x: WX(LX), z: WZ(LZ - 2.05), hw: .55, hd: .55 }, { x: WX(LX), z: WZ(LZ + 1.95), hw: .55, hd: .55 },
       { x: WX(LX), z: WZ(LZ), hw: .5, hd: 1.0 }, { x: WX(-hw + .33), z: WZ(LZ), hw: .33, hd: 1.9 },
@@ -578,7 +627,7 @@ export async function load(ctx) {
       { x: WX(hw - .75), z: WZ(-hd + .75), hw: .4, hd: .4 }, { x: WX(-hw + .75), z: WZ(-hd + .75), hw: .4, hd: .4 },
     ],
     ceiling: y0 + H,
-    windowView: true,
+    windowView: true, skipNames: ["world-facade"],   // the office hangs inside the facade ring: leave the fins and concourse glass out of the window view
     windows: [{ min: [WX(-hw - .3), y0 - .5, WZ(-hd - 3.3)], max: [WX(hw + .3), y0 + H + .3, WZ(-hd + .05)] }],   // fix loop 1: frustum gate for the stadium window set
     envIntensity: (engine.TOD && engine.TOD[tod0] && engine.TOD[tod0].env) || .42,   // scene env (exterior through the glass) stays as outside
     environment: null,

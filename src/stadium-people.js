@@ -6,6 +6,8 @@
 // fans near the owner turn to look and stand to cheer. Everyone reacts to the owner (look, gesture, give way,
 // stumble on a bump, dodge the cart).
 import * as L from './stadium-layout.js';
+import { archetype } from './npc-roster.js';
+import * as Dlg from './dialogue.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[(Math.random() * a.length) | 0];
 const CAP = { low: 4, medium: 8, high: 14, cinematic: 20 }, SIMN = { low: 12, medium: 18, high: 28, cinematic: 36 };
@@ -81,11 +83,13 @@ function step(a, dt, pl) {
   const near = sameLvl && dpl < 2.5;
   // tasks with waits
   if (a.wait > 0) {
+    if (a.talkT > 0) { a.talkT -= dt; a.wait = Math.max(a.wait, .2); a.h += angDiff(toPl, a.h) * Math.min(1, dt * 6); setPose(a, 'Idle_Talking_Loop'); return; }   // build 4: in conversation with the owner
     a.wait -= dt; a.v = Math.max(0, a.v - dt * 4);
     if (near && pl.spd < .5 && (a.linger || 0) < 4 && !(a.task && a.task.kind === 'queue')) { a.linger = (a.linger || 0) + dt; a.wait = Math.max(a.wait, .3); } else if (!near) a.linger = 0;   // pause a moment to look at the owner
     if (near) { a.h += angDiff(toPl, a.h) * Math.min(1, dt * 3); if (P.t - a.gestT > 12 && Math.random() < dt * 1.5) { a.gestT = P.t; play(a, Math.random() < .5 ? 'clap' : 'cheer', 1.1); } }
     if (a.task && a.task.kind === 'queue') { const kq = a.task.kq, i = kq.q.indexOf(a); if (i > 0) { const sp = queueSpot(kq, i); if (Math.hypot(sp.x - a.x, sp.z - a.z) > .25) { a.wps = [sp]; a.wait = 0; } else a.wait = .5; }
       else if (i === 0 && !a.task.served) { a.task.served = true; a.wait = rnd(4, 7); kq.serving = a; } else if (i === 0 && a.task.served && a.wait <= 0) { kq.q.shift(); kq.serving = null; a.task = null; plan(a); } }
+    if (!near && a.obj && Math.random() < dt * .12 && P.t - a.gestT > 6) { a.gestT = P.t; play(a, 'phone', 3); }   // build 4: checking the phone while waiting
     setPose(a, near ? 'Idle_Talking_Loop' : a.pose); return;
   }
   const w = a.wps[0];
@@ -124,6 +128,7 @@ function play(a, n, d) { const r = a.obj && a.obj.userData.rig; if (r && r.T && 
 
 /* ---------------- staff behind the counters ---------------- */
 function staffStep(s, dt, pl) {
+  if (s.talkT > 0) { s.talkT -= dt; s.v = 0; s.h += angDiff(Math.atan2(pl.x - s.x, pl.z - s.z), s.h) * Math.min(1, dt * 6); setPoseS(s, 'Interact'); return; }   // build 4: serving the owner
   const kq = s.kq, front = at(kq.tc, L.KI + .05), dpl = Math.hypot(pl.x - front[0], pl.z - front[1]), plStill = pl.spd < .4 && Math.abs(pl.y) < .5;
   const cust = kq.serving, wantServe = (s.main && cust) || (s.main && plStill && dpl < 2.4);
   let tx = s.home[0], tz = s.home[1];
@@ -205,4 +210,24 @@ export function update(dt, ctx, live, rootVisible) {
   }
 }
 export function stats() { return { agents: P.agents.length, rigs: P.agents.filter(a => a.obj).length + P.staff.filter(s => s.obj).length + P.seated.filter(f => f.obj).length, staff: P.staff.length, seated: P.seated.filter(f => f.want).length }; }
+/* build 4: talk. Nearest visible person (agent or kiosk staff) within 2.2 m on the owner's level */
+export function talkTarget(p) {
+  if (!P.agents) return null; let b = null, bd = 2.2;
+  for (const a of P.agents) { if (a.hidden || !a.obj || Math.abs(a.y - p.y) > 1.2) continue; const d = Math.hypot(a.x - p.x, a.z - p.z); if (d < bd) { bd = d; b = { a, label: a.kind === 'fan' ? 'the fan' : 'this visitor' }; } }
+  for (const s of P.staff || []) { if (!s.obj || p.y > 1.2) continue; const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; b = { s, label: 'the server' }; } }
+  return b;
+}
+export function talk(p) {
+  const t = talkTarget(p); if (!t) return false;
+  const ctx = P.ctx; let S0 = null; try { S0 = ctx && ctx.state && ctx.state(); } catch (e) { S0 = null; }
+  const who = t.a || t.s, entry = archetype(t.s ? 'server' : t.a.kind === 'fan' ? 'fan' : 'visitor'); if (!entry) return false;
+  who.talkT = 1e9; who.h = Math.atan2(p.x - who.x, p.z - who.z); if (t.a) { t.a.wait = Math.max(t.a.wait, 1); t.a.v = 0; }
+  const gest = n => { if (t.a) play(t.a, n, n === 'selfie' ? 2.4 : 1.5); else { const r = t.s.obj && t.s.obj.userData.rig; if (r && r.T && r.T.clips[n]) r.play(n, 1.6, .15); } };
+  gest(t.s ? 'Interact' : 'nod');
+  Dlg.open({ entry, vars: Dlg.clubVars(S0), anchor: () => who,
+    onReact: rc => { if (rc === 'leave') { who.talkT = 0; if (t.a) t.a.wait = 0; return; } gest(rc === 'serve' ? 'Interact' : rc); },
+    onAction: a => { if (a && a.panel && ctx && ctx.openPanel) ctx.openPanel(a.panel); },
+    onClose: () => { if (who.talkT > 0) who.talkT = .8; } });
+  return true;
+}
 export function debug() { return P; }

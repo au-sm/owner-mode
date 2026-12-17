@@ -15,6 +15,13 @@
 
 ## Changelog
 
+### 2026-12-17 Build 4: people you can talk to, living interiors (stadium agent)
+- Data-driven NPC roster (src/npc-roster.js) and dialogue panel (src/dialogue.js). Press E near anyone to talk: district fans, concourse fans, visitors, counter staff, and the office, locker-room, media and suite people. Choices are 1/2/3, Esc or touch.
+- Interiors are populated (src/interiors/_life.js). There are 11 named people: an assistant and finance director in the office, captain, striker, defender and physio in the locker room, 2 reporters in the media center, and 3 VIP guests in the suites.
+- Office: eye-level camera, the pitch visible through the window, a meeting table, bar cart, TV wall, lamp, desk phone and papers.
+- New gesture clips: wave, nod, phone, selfie. No economy change; replies open existing panels only.
+- Backups: src_backup_pre_build4/, index_v7_backup.html. Shots: shots/build4/.
+
 ### 2026-12-16 Build 3: internal stadium (stadium agent)
 - Upper tiers 1-3 are walkable: rows, aisles with half steps, one jump = one row, sit in any built seat, and lift landings T1-T3. Map entries added for Owner's office, Elevator (nearest) and Escalators.
 - Added 3 outer glass lifts with bridges (4 in total) and 4 escalator pairs with animated steps. The owner and NPCs both ride them. Lit balustrades and wayfinding signs are in place.

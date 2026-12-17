@@ -696,11 +696,13 @@ export default {
   prompt(p) {
     const c = carOf(p); if (c && c.li) { const LF = c.LF, li = c.li; if (li.state === 'moving') return `<kbd>…</kbd>${LF.floors[li.queue].label}`; return LF.floors.map((f, i) => f.tier && f.tier > (L.STATE.upper | 0) ? '' : `<kbd>${i + 1}</kbd>${f.label}`).filter(Boolean).join(' &nbsp;'); }
     const h = landingOf(p); if (h && h[0].li) { const LF = h[0].LF; return Math.abs(LF.y - h[1].y) < .01 && LF.doorOpen > .5 ? '' : '<kbd>E</kbd>Call the lift'; }
+    if (S.root && S.root.visible) { const t = PPL.talkTarget(p); if (t) return `<kbd>E</kbd>Talk to ${t.label}`; }   // build 4
     return '';
   },
   interact(p) {
     const c = carOf(p); if (c && c.li) { const LF = c.LF; const cur = LF.floors.findIndex(f => Math.abs(f.y - LF.y) < .02); let nx = cur < 0 ? 0 : cur; for (let j = 0; j < LF.floors.length; j++) { nx = (nx + 1) % LF.floors.length; if (sendTo(nx)) break; } return true; }
     const h = landingOf(p); if (h && h[0].li) { CL = h[0]; sendTo(h[0].LF.floors.indexOf(h[1])); return true; }
+    if (S.root && S.root.visible && PPL.talk(p)) return true;   // build 4: talk to people on the concourse
     return false;
   },
   select(i, p) { const c = carOf(p); if (!c || !c.li) return false; return sendTo(i); },

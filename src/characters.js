@@ -341,6 +341,14 @@ function synthAll(t) {
     arms(B, r, [.7, .45, .3], [-.65, .6, .1], [.7, .45, .3], [-.65, .6, .1]);
     rotBone(r, B.spine_02, X, .14); rotBone(r, B.Head, X, .18 + .05 * Math.sin(u * Math.PI * 2));
   });
+  // build 4: social gestures for interactive people (wave, nod, phone check, selfie)
+  const dn = [[.15, -1, .05], [.1, -1, .15]];
+  synth(t, 'wave', 1.6, 30, [['Idle_Loop', 1]], (B, u, tt, r) => { const w = Math.sin(u * Math.PI * 6), e = Math.min(1, Math.sin(u * Math.PI) * 3);
+    arms(B, r, dn[0], dn[1], [.75, .6, .15], [.12 + .38 * w, 1, .15], e); rotBone(r, B.Head, Z, .06 * w * e); });
+  synth(t, 'nod', 1.2, 30, [['Idle_Loop', 1]], (B, u, tt, r) => { rotBone(r, B.Head, X, .22 * Math.max(0, Math.sin(u * Math.PI * 4)) * Math.sin(u * Math.PI)); });
+  synth(t, 'phone', 3, 15, [['Idle_Loop', 1]], (B, u, tt, r) => { arms(B, r, dn[0], dn[1], [.18, -.75, .5], [-.3, .3, .9]); rotBone(r, B.Head, X, .32 + .03 * Math.sin(u * Math.PI * 2)); });
+  synth(t, 'selfie', 2.4, 30, [['Idle_Loop', 1]], (B, u, tt, r) => { const e = Math.min(1, Math.sin(u * Math.PI) * 2.5);
+    arms(B, r, [.5, -.4, .6], [-.6, .2, .6], [.35, .5, .8], [.3, .55, .8], e); rotBone(r, B.Head, Z, -.12 * e); });
   synth(t, 'dejected', 2.5, 12, [['Idle_Loop', 1]], (B, u, tt, r) => { rotBone(r, B.spine_02, X, .22); rotBone(r, B.Head, X, .38); });
   synth(t, 'celebrate', t.clips.Jog_Fwd_Loop.duration, 30, [['Jog_Fwd_Loop', 1]], (B, u, tt, r) => {
     arms(B, r, [.95, .22, -.12], [.95, .3, -.05], [.95, .22, -.12], [.95, .3, -.05]);
@@ -710,6 +718,7 @@ function hideLegacy(g) { for (const c of g.children) if (c.name !== 'om-rig' && 
 function wrapPerson(group, look, kind) {
   hideLegacy(group); const rig = new Rig(look); group.add(rig.root);
   const p = { group, rig, prev: group.position.clone(), yaw: group.rotation.y, kind, speedS: 0, cool: 0 };
+  group.userData.rig = rig;   // build 4: gestures for interactive district fans
   PEOPLE.push(p); return p;
 }
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));

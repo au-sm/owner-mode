@@ -45,3 +45,30 @@ The launching agent said asset approval had been given and asked me to fetch CC0
 - Rooms: walk-in restrooms (subway tile, 3 basins, 3 stalls), procedural food in the display cases, counter cups, fan-bar stools, polished concrete floor and precast wall panels with joints.
 - Fixes: the menu price column, the mirrored basis, the gate name sign (raised above the canopy sight line with a dark backing so golden-hour glare cannot wash it out), and landing rails 0.16 m deep (running no longer tunnels).
 - Stairs: the coordinator hotfix ffd89f8 was ported (step-up snap, ledge guard, slide, unstuck hop). Added `footFree` (body test at the step-up height) and stair balustrade strips in `columns`.
+
+## Build 4: people you can talk to (2026-12-17)
+- Data: `src/npc-roster.js` (one entry per person or archetype). UI: `src/dialogue.js`, a panel with name, role, a line picked by club state and up to 3 replies. Keys are 1/2/3, Esc leaves, and the buttons work with mouse and touch. The panel closes if you walk more than 3.6 u away.
+- Interiors: `src/interiors/_life.js` spawns the roster entries whose `home.room` matches the room. They walk their routine inside the room bounds (avoiding colliders), idle, check phones, chat in pairs, look at the owner and give way. They stop and face him while talking, then resume. Tier caps: low 1, medium 3, high and cinematic all.
+- Concourse (`stadium-people.js`) and district fans (`main.js`) use the `fan`, `visitor` and `server` archetypes.
+- New gesture clips in `characters.js`: wave, nod, phone, selfie (procedural, like cheer and clap).
+- Owner's office:
+  - The camera stays at eye level and looks past the owner. Before, it rose to the ceiling when the boom hit the back wall.
+  - The window now shows the pitch. The facade ring that cut through the office is left out of the window view (`skipNames`).
+  - Added a meeting table with 4 chairs, a bar cart, a TV wall with a pitch cam, a floor lamp, a desk phone and papers.
+- Replies only play cosmetic reactions or open EXISTING panels through `ctx.openPanel`. Food or drink from servers is cosmetic ("on the house"). There is no economy change.
+
+### How to add an employee
+Add one object to `ROSTER` in `src/npc-roster.js`; no code changes are needed. People with `home.room` appear in that interior. Any `action.panel` must be an existing panel name (finance, season, tickets, concessions, store, marketing, sponsorship, parking, training, plaza, suites). Example:
+```js
+{ id: 'scout', name: 'Ivy Larsen', role: 'Chief scout', avatar: 'business', female: true,
+  outfit: { jacket: 0x22303a, shirt: 0xf4f4f0, pants: 0x22252c }, home: { room: 'owner-office' }, routine: 'wander',
+  idle: ['phone', 'Idle_Loop'],
+  lines: { win: ['After {last}, two clubs called about our players.'], any: ['The record is {record}. I have three names for you.'] },
+  choices: [{ label: 'Show me the squad', reaction: 'nod', reply: 'Here they are.', action: { panel: 'training' } },
+            { label: 'Keep looking', reaction: 'nod' }, { label: 'Later', reaction: 'leave' }] },
+```
+Fields:
+- Placeholders: {club} {cash} {fans} {record} {last} {next} {match} {season} {ticket} {food}.
+- Line topics: win, draw, loss, rich, broke, happy, unhappy, first, any.
+- Reactions: nod, wave, cheer, clap, selfie, phone, serve, leave.
+- Avatars: business, guest, reporter, physio, staff, vendor, fan, pedestrian, home, away.

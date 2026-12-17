@@ -7,6 +7,7 @@ import assets from './assets.js';
 import {clock,installCapture} from './capture.js';
 import {createInteriorManager} from './interiors/index.js';
 import * as SL from './stadium-layout.js'; // WALK-IN STADIUM (2026-12-16): shared walkable model (floors, risers, ceilings)
+import * as NPCR from './npc-roster.js';import * as DLG from './dialogue.js'; // build 4: talkable people (data-driven roster + dialogue panel)
 // ENGINE: tiny event bus shared with builder modules (world, characters, cameras, audio, interiors)
 const bus={_h:{},on(t,f){(this._h[t]=this._h[t]||[]).push(f);return()=>{this._h[t]=this._h[t].filter(x=>x!==f)}},emit(t,d){for(const f of(this._h[t]||[]).concat(this._h['*']||[]))try{f(d,t)}catch(e){console.warn('[bus]',t,e)}}};
 let _mark=0;const tag=part=>{for(let i=_mark;i<scene.children.length;i++){const o=scene.children[i];if(!o.userData.part)o.userData.part=part}_mark=scene.children.length};
@@ -291,7 +292,11 @@ const keys={};let camYaw=0,camPitch=0,mvYaw=0,vy=0,gy=0,air=false,mdrag=null;let
 function toggleCam(){drone=!drone;$('#bCam').textContent=drone?'Back to player (V)':'Drone view (V)'}
 const open=()=>document.querySelector('.modal.on');
 function closeAll(){document.querySelectorAll('.modal.on').forEach(m=>{if(m.id!=='intro')m.classList.remove('on')})}
-function interact(){if(open())return;if(SIT.on){standUp();return}if(near)openArea(near);else if(!driving&&!interiors.active&&MODS['stadium-interior']&&MODS['stadium-interior'].interact(player.position))return;else if(!driving){const st=interiors.prompt(player)?null:nearSeat();if(st)sitDown(st);else interiors.interact(player)}}
+/* build 4: press E near a district fan to talk: they stop, face the owner and react (selfie, wave, cheer, nod) */
+function talkFan(){if(driving||interiors.active||live)return null;let b=null,bd=2.2;for(const f of fans){if(!f.visible)continue;const d=Math.hypot(f.position.x-player.position.x,f.position.z-player.position.z);if(d<bd&&Math.abs(player.position.y)<1){bd=d;b=f}}return b}
+function talkTo(f){const u=f.userData,e=NPCR.archetype('fan');if(!e)return;u.talk=1e9;u.lk=0;const g=n=>{const r=u.rig;if(r&&r.T&&r.T.clips[n])r.play(n,n==='selfie'?2.4:1.5,.15)};g('nod');
+ DLG.open({entry:e,vars:DLG.clubVars(state()),anchor:()=>f.position,onReact:rc=>{if(rc==='leave'){u.talk=0;u.tg=null;return}g(rc==='serve'?'nod':rc)},onAction:a=>{if(a&&a.panel)openPanel(a.panel)},onClose:()=>{if(u.talk>0)u.talk=.8}});bus.emit('npcTalk',{role:'fan'})}
+function interact(){if(open())return;if(SIT.on){standUp();return}if(near)openArea(near);else if(!driving&&!interiors.active&&MODS['stadium-interior']&&MODS['stadium-interior'].interact(player.position))return;else if(!driving){const st=interiors.prompt(player)?null:nearSeat();if(st)sitDown(st);else if(!interiors.active&&talkFan())talkTo(talkFan());else interiors.interact(player)}}
 // SIT (user request 2026-12-16): sit on chairs, sofas, benches and a few stand seats. Data-driven: each interior returns
 // seats:[{id,x,y(seat top),z,yaw(facing, player convention),floor}], the world list = plaza benches (same placement rule as
 // world.js) + a handful of reachable stand seats from world.seats. Area management and room triggers keep E first.
@@ -426,6 +431,9 @@ tag('fans');fans.forEach(f=>f.userData.role='fan');
 function crossesBowl(x0,z0,x1,z1){let t0=0,t1=1;const d=[x1-x0,z1-z0],o=[x0,z0],h=[48,36];for(let k=0;k<2;k++){if(Math.abs(d[k])<1e-6){if(Math.abs(o[k])>h[k])return false;continue}let a=(-h[k]-o[k])/d[k],b=(h[k]-o[k])/d[k];if(a>b)[a,b]=[b,a];t0=Math.max(t0,a);t1=Math.min(t1,b);if(t0>t1)return false}return true}
 function updNPC(dt,t){const clean=cleanView();fans.forEach(f=>{const u=f.userData;
  if(live){f.visible=false;return}f.visible=!(clean&&Math.hypot(cam.position.x-f.position.x,cam.position.z-f.position.z)<6&&Math.abs(cam.position.y-1)<5);
+ {const ex=player.position.x-f.position.x,ez=player.position.z-f.position.z,pd=Math.hypot(ex,ez);   // build 4: people stop and look at the owner, and while talking
+  if(u.talk>0||(!driving&&pd<2.6&&Math.abs(spd)<.5&&Math.abs(player.position.y)<1&&(u.lk=(u.lk||0)+dt)<3.5)){if(u.talk>0)u.talk-=dt;const w=Math.atan2(-ex,-ez);f.rotation.y+=Math.atan2(Math.sin(w-f.rotation.y),Math.cos(w-f.rotation.y))*Math.min(1,dt*5);swing(u,0);return}
+  if(pd>4)u.lk=0}
  if(!u.tg||Math.hypot(u.tg[0]-f.position.x,u.tg[1]-f.position.z)<1){for(let k=0;k<10;k++){const a=Math.random()*6.28,r=58+Math.random()*48;u.tg=[Math.cos(a)*r,Math.sin(a)*r*.9];if(!crossesBowl(f.position.x,f.position.z,u.tg[0],u.tg[1]))break}if(crossesBowl(f.position.x,f.position.z,u.tg[0],u.tg[1])){const a=Math.atan2(f.position.z/.9,f.position.x),r=58+Math.random()*48;u.tg=[Math.cos(a)*r,Math.sin(a)*r*.9]}}
  let dx=u.tg[0]-f.position.x,dz=u.tg[1]-f.position.z,d=Math.hypot(dx,dz)||1,v=u.v;
  if(driving){const ex=f.position.x-veh.position.x,ez=f.position.z-veh.position.z,ed=Math.hypot(ex,ez);if(ed<7&&Math.abs(spd)>4){dx=ex;dz=ez;d=ed||1;v=9;u.tg=null}}
@@ -631,7 +639,8 @@ let busy=!!open()||!!live||cine>0||interiors.busy(),f=busy?0:((keys.KeyW||keys.A
  else{cam.position.lerp(want,1-Math.pow(drone||live?.2:.002,dt));camLook.lerp(look,1-Math.pow(drone||live?.05:.0005,dt));cam.lookAt(camLook)}
  mods.camera({mode:live?'live':interiors.active?'interior':drone?'drone':cine>0?'intro':'follow',cam,camLook,dt,t,ob,yaw:camYaw,pitch:camPitch,ball,live,drone,driving,spd,interior:interiors.active&&interiors.active.id});
  near=null;let bd=7;if(!interiors.active)AREAS.forEach(a=>{const dd=Math.hypot(a.x-ob.position.x,a.z-ob.position.z);if(dd<bd){bd=dd;near=a}});
- const pr=$('#prompt');let msg='',sim='';if(!busy){const dm=driving||SIT.on?'':interiors.prompt(ob);if(SIT.on)msg=SIT.state==='seated'?'<kbd>E</kbd>Stand up':'';else if(near)msg=`<kbd>E</kbd>Manage ${near.name}`;else if(!driving&&!interiors.active&&MODS['stadium-interior']&&(sim=MODS['stadium-interior'].prompt(ob.position)))msg=sim;else if(dm)msg=dm;else if(!driving&&nearSeat())msg='<kbd>E</kbd>Sit down';else if(interiors.active){}else if(driving)msg='<kbd>F</kbd>Get out of the cart';else{const v=nearVeh();if(v)msg=v===cart?'<kbd>F</kbd>Drive the golf cart':v.userData.stolen?'<kbd>F</kbd>Get in the car':'<kbd>F</kbd>Take this car'}}
+ DLG.tick(interiors.active||!live?player.position:{x:1e9,z:1e9});
+ const pr=$('#prompt');let msg='',sim='';if(!busy){const dm=driving||SIT.on?'':interiors.prompt(ob);if(SIT.on)msg=SIT.state==='seated'?'<kbd>E</kbd>Stand up':'';else if(near)msg=`<kbd>E</kbd>Manage ${near.name}`;else if(!driving&&!interiors.active&&MODS['stadium-interior']&&(sim=MODS['stadium-interior'].prompt(ob.position)))msg=sim;else if(dm)msg=dm;else if(!driving&&nearSeat())msg='<kbd>E</kbd>Sit down';else if(talkFan())msg='<kbd>E</kbd>Talk to the fan';else if(interiors.active){}else if(driving)msg='<kbd>F</kbd>Get out of the cart';else{const v=nearVeh();if(v)msg=v===cart?'<kbd>F</kbd>Drive the golf cart':v.userData.stolen?'<kbd>F</kbd>Get in the car':'<kbd>F</kbd>Take this car'}}
  pr.style.display=msg?'block':'none';if(msg&&pr.innerHTML!==msg)pr.innerHTML=msg;
  const cv=cleanView();markers.forEach((m,i)=>{m.visible=m.userData.ring.visible=!live&&!interiors.active&&!cv;m.material.opacity=reduce?.22:.16+.1*Math.sin(t*2+i)});
  AREAS.forEach(a=>{if(a.label){const d=Math.hypot(a.x-cam.position.x,a.z-cam.position.z);a.label.visible=!live&&!interiors.active&&!cv&&d>22&&d<150}});
