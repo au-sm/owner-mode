@@ -286,7 +286,7 @@ function blockedFoot(x,z,y,tol){if(Math.abs(x)>145||Math.abs(z)>145)return true;
  const inside=SL.kOf(x,z)<SL.KOUT;
  if(y<6)for(const c of colliders){if(inside&&TOWER_C.includes(c))continue;if(Math.abs(x-c.x)<c.hw+SL.RAD&&Math.abs(z-c.z)<c.hd+SL.RAD)return true}
  return SL.bodyBlocked(x,z,y,tol)}
-const JUMP_V=6.9,GRAV=20; // jump apex ~1.19 m: clears the .875 m pitch wall and the .525 m row risers (was 6.4 / ~1.02 m)
+let STUCK=0;const JUMP_V=6.9,GRAV=20; // jump apex ~1.19 m: clears the .875 m pitch wall and the .525 m row risers (was 6.4 / ~1.02 m)
 const keys={};let camYaw=0,camPitch=0,mvYaw=0,vy=0,gy=0,air=false,mdrag=null;let yaw=0,spd=0,driving=false,veh=null,near=null,drone=true,fly=0,cine=0;
 function toggleCam(){drone=!drone;$('#bCam').textContent=drone?'Back to player (V)':'Drone view (V)'}
 const open=()=>document.querySelector('.modal.on');
@@ -341,7 +341,7 @@ function footVertical(dt){const p=player.position,SIM=MODS['stadium-interior'];
  if(air){vy-=GRAV*dt;const ny=p.y+vy*dt,ceil=SL.ceilingAt(p.x,p.z,Math.max(fl,p.y));if(vy>0&&ny+1.8>ceil){vy=0}else p.y=ny;
   if(p.y<=fl){p.y=fl;air=false;vy=0;bus.emit('playerLand',{})}return}
  if(fl<p.y-.02&&p.y-fl>SL.STEP+.02){air=true;vy=0;return}            // walked off an edge (row, stair side, upper concourse)
- const d=fl-p.y;p.y=Math.abs(d)<.004?fl:p.y+d*Math.min(1,dt*18)}
+ const d=fl-p.y;p.y=(d>0||Math.abs(d)<.004)?fl:p.y+d*Math.min(1,dt*18)} // step UP snaps (no lag -> running up stairs never stalls)
 /* ---------- panels ---------- */
 let cur=null;
 function openArea(a){cur=a;renderPanel();$('#panel').classList.add('on');bus.emit('panel',{id:a.id})}
@@ -350,8 +350,11 @@ $('#pbody').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k||!cur.
 $('#pbody').addEventListener('change',e=>{if(e.target.dataset.k){renderPanel()}});
 $('#pbody').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;cur.act[b.dataset.a]();if($('#panel').classList.contains('on'))renderPanel();hud();save()});
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeAll);
-function openMap(){if(open())return;$('#mlist').innerHTML=AREAS.map((a,i)=>`<button class="act" data-go="${i}">${a.name}<small>${a.cat}</small></button>`).join('');$('#map').classList.add('on')}
-$('#mlist').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const a=AREAS[+b.dataset.go];interiors.exitNow();if(driving)toggleCart();driving=false;player.visible=true;player.position.set(a.x,0,a.z);closeAll();openArea(a)});
+const MAP_ROOMS=[['owner-office',"Owner's office",'Go inside'],['locker-room','Locker room','Go inside'],['media-center','Media center','Go inside'],['suites','VIP suites','Go inside'],['lift','Elevator','Glass lift, south side']];
+function openMap(){if(open())return;$('#mlist').innerHTML=MAP_ROOMS.map(r=>`<button class="act" data-room="${r[0]}">${r[1]}<small>${r[2]}</small></button>`).join('')+AREAS.map((a,i)=>`<button class="act" data-go="${i}">${a.name}<small>${a.cat}</small></button>`).join('');$('#map').classList.add('on')}
+$('#mlist').addEventListener('click',e=>{const rb=e.target.closest('[data-room]');if(rb){const id=rb.dataset.room;interiors.exitNow();if(driving)toggleCart();driving=false;player.visible=true;closeAll();
+  if(id==='lift'){const L=SL.LIFT,d=L.hu+1.6;player.position.set(L.cx+L.ux*d,0,L.cz+L.uz*d);yaw=mvYaw=camYaw=Math.atan2(L.ux,L.uz)}else interiors.enter(id);return}
+ const b=e.target.closest('[data-go]');if(!b)return;const a=AREAS[+b.dataset.go];interiors.exitNow();if(driving)toggleCart();driving=false;player.visible=true;player.position.set(a.x,0,a.z);closeAll();openArea(a)});
 $('#bMap').onclick=openMap;$('#bPhone').onclick=openPhone;$('#skip').onclick=skipLive;$('#bSnd').onclick=()=>{muted=!muted;if(!muted)initAudio();if(master)master.gain.value=muted?0:1;bus.emit('sound',{on:!muted});$('#bSnd').firstChild.textContent=muted?'Sound: off':'Sound: on'};$('#bCam').onclick=()=>toggleCam();$('#mini').onclick=openMap;$('#bPlay').onclick=()=>{if(!open())playMatch()};
 
 /* ---------- match day ---------- */
@@ -599,7 +602,15 @@ let busy=!!open()||!!live||cine>0||interiors.busy(),f=busy?0:((keys.KeyW||keys.A
  const ob=driving?veh:player,rad=driving?1.8:.6,mx=ob.position.x-Math.sin(mvYaw)*spd*dt,mz=ob.position.z-Math.cos(mvYaw)*spd*dt;
  const foot=!driving&&!interiors.active; // WALK-IN STADIUM: on foot in the district/bowl -> 3D walkable model
  if(foot&&!interiors.busy()&&!SIT.on){const p=player.position,tol=air?.04:SL.STEP;
-  if(spd){if(!blockedFoot(mx,p.z,p.y,tol))p.x=mx;if(!blockedFoot(p.x,mz,p.y,tol))p.z=mz}
+  if(spd){const ox=p.x,oz=p.z,ledge=(x,z)=>{if(air)return false;const f=SL.floorAt(x,z,p.y+SL.STEP);return f!==null&&f<p.y-1.0}; // handrails: no walking off a drop > 1 m (jump to drop)
+   if(!blockedFoot(mx,p.z,p.y,tol)&&!ledge(mx,p.z))p.x=mx;if(!blockedFoot(p.x,mz,p.y,tol)&&!ledge(p.x,mz))p.z=mz;
+   if(Math.hypot(p.x-ox,p.z-oz)<spd*dt*.3){const st=spd*dt; // wall/rail slide: try turning the step up to 80 deg either way
+    for(const k of [.35,-.35,.7,-.7,1.05,-1.05,1.4,-1.4]){const a=mvYaw+k,x=ox-Math.sin(a)*st*Math.cos(k),z=oz-Math.cos(a)*st*Math.cos(k);if(!blockedFoot(x,z,p.y,tol)&&!ledge(x,z)){p.x=x;p.z=z;break}}}
+   // UNSTUCK: input held but not moving for .6 s -> hop to the nearest free floor spot, preferring the way you are pushing
+   if(!air&&Math.hypot(p.x-ox,p.z-oz)<spd*dt*.15){STUCK+=dt;if(STUCK>.6){STUCK=0;let best=null,bs=1e9;
+    for(const r of [.5,.9,1.4,2])for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=p.x-Math.sin(a)*r,z=p.z-Math.cos(a)*r,fl=SL.floorAt(x,z,p.y+SL.STEP);
+     if(fl===null||fl>p.y+SL.STEP||fl<p.y-1.2||blockedFoot(x,z,fl,SL.STEP))continue;let da=Math.abs(Math.atan2(Math.sin(a-mvYaw),Math.cos(a-mvYaw)));const sc=da*2+r-(fl-p.y);if(sc<bs){bs=sc;best=[x,fl,z]}}
+    if(best)p.set(best[0],best[1],best[2])}}else STUCK=0}else STUCK=0;
   footVertical(dt)}
  else{const blk=interiors.active?interiors.blocked:blocked; // ENGINE: interior rooms use their own walkable bounds
  if(!blk(mx,ob.position.z,rad))ob.position.x=mx;else if(driving)spd*=-.3;
