@@ -3,6 +3,7 @@
 // stands, restrooms, wayfinding, stairs, a glass lift (ground / upper concourse / owner's office / VIP suites) and staff
 // and fans. Geometry follows src/stadium-layout.js, which is also the physics/camera model, so what you see is what you
 // walk on. Visual only: no economy, panel or match changes. Notes: design/environment-notes.md ("Walk-in stadium").
+import * as PPL from './stadium-people.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as L from './stadium-layout.js';
 
@@ -150,8 +151,8 @@ function buildAtlas() {
       g.fillStyle = KCOL[k.kind]; g.fillRect(0, 0, 300, h); g.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(70 + (i % 3) * 80, 60 + Math.floor(i / 3) * 80, 30, 0, TAU); g.fill(); }
       g.fillStyle = '#fff'; g.font = FONT(700, 26); g.textAlign = 'left'; g.fillText('TODAY', 24, h - 24); g.fillStyle = GOLD; g.fillText('MATCH DAY MENU', 110, h - 24);
       const it = MENUS[k.kind]; g.textBaseline = 'middle';
-      it.forEach(([n, p], i) => { const col = i < 3 ? 0 : 1, row = i % 3, x = 330 + col * 350, y = 40 + row * 58; g.fillStyle = '#f4f1ea'; g.font = FONT(600, 30); g.textAlign = 'left'; g.fillText(n, x, y); g.fillStyle = GOLD; g.font = FONT(700, 30); g.textAlign = 'right'; g.fillText('$' + p, x + 320, y);
-        g.strokeStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(x, y + 26); g.lineTo(x + 320, y + 26); g.stroke(); });
+      it.forEach(([n, p], i) => { const col = i < 3 ? 0 : 1, row = i % 3, x = 362 + col * 340, y = 40 + row * 58; g.fillStyle = '#f4f1ea'; g.font = FONT(600, 27); g.textAlign = 'left'; g.fillText(n, x, y, 190); g.fillStyle = GOLD; g.font = FONT(700, 27); g.textAlign = 'right'; g.fillText('$' + p, x + 296, y);
+        g.strokeStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(x, y + 26); g.lineTo(x + 296, y + 26); g.stroke(); });
     });
   }
   buildAtlas2(At, As); S.atlas = At; return At;
@@ -190,15 +191,17 @@ function buildAtlas2(At, As) {
   sign('wc', (g, W, H) => { g.fillStyle = '#fff'; wcIcon(g, 70, H / 2 + 10, 90, false); wcIcon(g, 150, H / 2 + 10, 90, true); g.font = FONT(700, 50); g.textAlign = 'left'; g.fillText('RESTROOMS', 220, H / 2); });
   sign('lift', (g, W, H) => { g.fillStyle = GOLD; g.fillRect(0, 0, 120, H); g.fillStyle = NAVY; arrow(g, 60, H / 2, 70, -Math.PI / 2); g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = FONT(800, 46); g.fillText('LIFT', 145, H / 2 - 20); g.font = FONT(500, 28); g.fillStyle = '#d6deea'; g.fillText("UPPER CONCOURSE · OWNER'S OFFICE · VIP SUITES", 145, H / 2 + 28); }, 1020, 128);
   sign('stairs', (g, W, H) => { g.fillStyle = GOLD; arrow(g, 60, H / 2, 70, -Math.PI / 2); g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = FONT(700, 46); g.fillText('UPPER CONCOURSE', 120, H / 2 - 14); g.font = FONT(500, 28); g.fillStyle = '#b8c4d6'; g.fillText('MID-TIER SECTIONS · FAN BAR', 120, H / 2 + 30); });
+  sign('esc', (g, W, H) => { g.fillStyle = TEAL; g.fillRect(0, 0, 120, H); g.fillStyle = '#fff'; arrow(g, 60, H / 2, 70, -Math.PI / 2); g.textAlign = 'left'; g.font = FONT(800, 46); g.fillText('ESCALATORS', 140, H / 2 - 16); g.font = FONT(500, 30); g.fillStyle = '#c9d3e2'; g.fillText('UPPER CONCOURSE · FAN BAR', 140, H / 2 + 28); });
+  sign('escdn', (g, W, H) => { g.fillStyle = TEAL; g.fillRect(0, 0, 120, H); g.fillStyle = '#fff'; arrow(g, 60, H / 2, 70, Math.PI / 2); g.textAlign = 'left'; g.font = FONT(800, 46); g.fillText('ESCALATORS', 140, H / 2 - 16); g.font = FONT(500, 30); g.fillStyle = '#c9d3e2'; g.fillText('GROUND · GATES · FOOD', 140, H / 2 + 28); });
   sign('fanbar', (g, W, H) => { g.fillStyle = '#0b0e12'; g.fillRect(0, 0, W, H); g.fillStyle = GOLD; g.font = FONT(800, 70); g.textAlign = 'center'; g.fillText('THE HARBOUR BAR', W / 2, H / 2); g.fillStyle = TEAL; g.fillRect(40, H - 14, W - 80, 6); }, 680, 128, '#0b0e12');
 }
 
 /* ------------------------------------------------------------------ materials */
 function makeMats() {
   const M = S.mats, P = (n, o) => A.pbr(n, o);
-  M.floor = bakedMat(P('Concrete034', { color: 0x8a847b, roughness: .5, normalScale: .25, worldUV: 3.2, macro: { scale: 14, strength: .12 }, envMapIntensity: .45 }), 'floor');
+  M.floor = bakedMat(P('Concrete034', { color: 0x7d7a75, roughness: .22, normalScale: .12, worldUV: 3.2, macro: { scale: 14, strength: .14 }, envMapIntensity: .9 }), 'floor');   // polished, sealed concrete
   M.tile = bakedMat(P('Marble012', { color: 0xc9c6c0, roughness: .28, worldUV: 2.6, macro: { scale: 10, strength: .08 }, envMapIntensity: .6 }), 'tile');
-  M.wall = bakedMat(P('Plaster001', { color: 0xe7e2d8, roughness: .9, worldUV: 3, macro: { scale: 8, strength: .08 }, envMapIntensity: .45, vertexColors: true }), 'wall');
+  M.wall = bakedMat(P('Concrete034', { color: 0xd3d1cc, roughness: .78, normalScale: .35, worldUV: 2.4, macro: { scale: 6, strength: .14 }, envMapIntensity: .45, vertexColors: true }), 'wall');   // precast concrete panels
   M.conc = bakedMat(P('Concrete034', { color: 0xb5b0a8, roughness: .85, worldUV: 4.5, macro: { scale: 12, strength: .14 }, envMapIntensity: .45, vertexColors: true }), 'conc');
   // kitchen / restroom wall: white subway tiles (generated), world-space UVs
   const sub = canvas(256, 256, (g, w, h) => { g.fillStyle = '#cfcfca'; g.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) { const x = c * 64 + (r % 2) * 32, y = r * 32; const v = 236 + Math.floor(Math.random() * 12); g.fillStyle = `rgb(${v},${v},${v - 3})`; g.fillRect(x + 2, y + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x + 4, y + 4, 56, 4); } });
@@ -216,7 +219,7 @@ function makeMats() {
 }
 
 /* ------------------------------------------------------------------ build */
-const DADO = 0x3d5f66, WALLC = 0xeeeae2, RISE = 0xd2cdc3;
+const DADO = 0x3d5f66, WALLC = 0xe4e2de, RISE = 0xd2cdc3;
 function build(ctx) {
   const M = S.mats, At = buildAtlas(); const atex = new T.CanvasTexture(At.c); atex.colorSpace = T.SRGBColorSpace; atex.anisotropy = 8; M.sign.map = atex; M.sign.emissiveMap = atex; M.sign.needsUpdate = true; S.atex = atex;
   const atex2 = new T.CanvasTexture(S.atlas2.c); atex2.colorSpace = T.SRGBColorSpace; atex2.anisotropy = 8; M.sign2.map = atex2; M.sign2.emissiveMap = atex2; M.sign2.needsUpdate = true; S.atex2 = atex2;
@@ -224,7 +227,7 @@ function build(ctx) {
   const B = { floor: new Batch(), tile: new Batch(), wall: new Batch(), conc: new Batch(), kitchen: new Batch(), metal: new Batch(), dark: new Batch(), lam: new Batch(), glass: new Batch(), sign: new Batch(), sign2: new Batch(), fix: new Batch(), paint: new Batch() };
   const full = [[L.TA, L.TB]], KC = (L.KI + L.KF) / 2;
   const SIGN = (m, w, h, name, dbl) => { let r = At.tiles[name], bb = B.sign; if (!r) { r = S.atlas2.tiles[name]; bb = B.sign2; } if (!r) { console.warn('[stadium-interior] missing tile', name); return; } bb.add(quadUV(w, h, r), m); if (dbl) bb.add(quadUV(w, h, r), off(m, 0, 0, 0, Math.PI)); };
-  const stairR = L.STAIRS.map(s => s.r);
+  const stairR = [...L.STAIRS.map(s => s.r), ...L.ESC_R];
   const liftT = [L.TB - .03, L.TB];
 
   /* ---- lights first (they are baked into every batch) ---- */
@@ -267,6 +270,9 @@ function build(ctx) {
   for (const r of plain) { wallSeg(r, 0, wallTop); sweep(B.dark, r[0], r[1], segs(r, L.KI), L.KI + .002, .14, L.KI + .002, 0, { col: 0x1a1c20 }); }
   for (const r of L.MV_R) { const q = subR([r], OPEN.map(o => o.r)); for (const z of q) { wallSeg(z, 0, L.MEZZ_UNDER); sweep(B.dark, z[0], z[1], 2, L.KI + .002, .14, L.KI + .002, 0, { col: 0x1a1c20 }); } }
   for (const o of OPEN) { const top = L.inRanges((o.r[0] + o.r[1]) / 2, L.MV_R) ? L.MEZZ_UNDER : wallTop; sweep(B.wall, o.r[0], o.r[1], segs(o.r, L.KI), L.KI, top, L.KI, o.top, { col: WALLC, m: 2 }); sweep(B.dark, o.r[0], o.r[1], segs(o.r, L.KI), L.KI + .004, o.top - .12, L.KI + .004, o.top, { col: 0x23272d }); }
+  // precast panel joints on the inner wall (vertical every 2.4 m, horizontal at 1.25 and 2.65)
+  for (const r of plain) { const a0 = arcT(r[0], L.KI), a1 = arcT(r[1], L.KI); for (let a = a0 + 2.4; a < a1 - .3; a += 2.4) { const t = L.tAtArc(a, L.KI); sweep(B.dark, t, tPlus(t, L.KI, .018), 1, L.KI + .0012, Math.min(wallTop, 4.6), L.KI + .0012, 1.25, { col: 0x8f8c86 }); }
+    for (const y of [2.65]) sweep(B.dark, r[0], r[1], segs(r, L.KI), L.KI + .0012, y + .009, L.KI + .0012, y - .009, { col: 0x8f8c86 }); }
   // front-vomitory portals: steel frames + section signs; tunnel lights
   for (const v of L.FV) { const tc = (v.r[0] + v.r[1]) / 2, m = basis(tc, L.KI + .006, 0);
     for (const t of v.r) ringBox(B.dark, t, t + (t === v.r[0] ? .0012 : -.0012), L.KI, L.KI + .008, 0, L.FV_CEIL, 0x2a2e34, { n: 1 });
@@ -311,7 +317,8 @@ function build(ctx) {
     for (let i = 0; i < npos; i++) { const t = ti0 + (ti1 - ti0) * (i + .5) / npos, m = basis(t, L.KI + .012, 0);
       B.dark.box(.06, .22, .06, off(m, -.5, 1.18, 0), 0x16181b); const sm = off(m, -.5, 1.36, .04).multiply(new T.Matrix4().makeRotationX(-.35)); B.dark.box(.36, .26, .04, sm, 0x0c0d0f); SIGN(off(sm, 0, 0, .022), .32, .22, 'pos');
       if (kq.kind === 'bar') { for (let q = 0; q < 4; q++) { B.metal.add(new T.CylinderGeometry(.025, .025, .42, 8), off(m, .25 + q * .16, 1.28, -.05)); B.dark.box(.04, .12, .04, off(m, .25 + q * .16, 1.52, -.05), [0x1b6fa8, 0xd9b23a, 0xc0392b, 0x2f9e6b][q]); } }
-      else if (fk && i % 2 === 0) { B.glass.box(1.0, .42, .44, off(m, .55, 1.28, -.08)); SIGN(off(m, .55, 1.18, .145), .96, .22, fk); B.metal.box(1.02, .03, .46, off(m, .55, 1.5, -.08)); } }
+      else if (fk && i % 2 === 0) { B.glass.box(1.0, .42, .44, off(m, .55, 1.28, -.08)); B.metal.box(.96, .015, .4, off(m, .55, 1.08, -.08), 0xd8dbde); food3D(B, m, kq.kind, .55, 1.088, -.08); B.metal.box(1.02, .03, .46, off(m, .55, 1.5, -.08)); B.fix.box(.9, .01, .05, off(m, .55, 1.48, -.08)); }
+      if (kq.kind === 'bar' || kq.kind === 'cafe' || i % 2 === 1) cups(B, m, -.05, 1.075, .12, kq.kind); }
     // pendants over the counter
     for (let i = 0; i < 3; i++) { const t = ti0 + (ti1 - ti0) * (i + .5) / 3, m = basis(t, L.KI + .012, 0); B.dark.add(new T.CylinderGeometry(.008, .008, .5, 4), off(m, 0, 2.85, 0)); B.dark.add(new T.CylinderGeometry(.09, .2, .22, 16, 1, true), off(m, 0, 2.5, 0), 0x1b1d20); B.fix.add(new T.CircleGeometry(.17, 16), off(m, 0, 2.395, 0).multiply(new T.Matrix4().makeRotationX(Math.PI / 2))); }
     // queue rails: 2 lanes of stanchions + belts in front of the counter
@@ -324,11 +331,27 @@ function build(ctx) {
     S.kioskSpots = S.kioskSpots || []; S.kioskSpots.push({ id: kq.id, t0: ti0, t1: ti1, lanes });
   }
   /* ---- restrooms: tiled vestibule with a privacy baffle ---- */
-  for (const w of L.RESTROOMS) { const [t0, t1] = w.r, n = segs(w.r, L.KI, .6), KW = L.KI - .06;
+  for (const w of L.RESTROOMS) { const [t0, t1] = w.r, n = segs(w.r, L.KI, .6), KW = L.KI - L.WC_D, tc = (t0 + t1) / 2;
     sweep(B.kitchen, t0, t1, n, KW, 2.7, KW, 0, { m: 2 }); sweep(B.wall, t0, t1, n, L.KI, 2.7, KW, 2.7, { col: 0xf2f2ee });
     sweep(B.tile, t0, t1, n, KW, .006, L.KI, .006, {}); capAt(B.kitchen, t0, [[KW, 0], [L.KI, 0], [L.KI, 2.7], [KW, 2.7]], 1); capAt(B.kitchen, t1, [[KW, 0], [L.KI, 0], [L.KI, 2.7], [KW, 2.7]], -1);
-    ringBox(B.kitchen, tPlus(t0, L.KI, 1.15), tPlus(t1, L.KI, -1.15), L.KI - .028, L.KI - .02, 0, 2.2, 0xffffff, { per: .5 });
-    const m = basis((t0 + t1) / 2, L.KI + .006, 0); SIGN(off(m, 0, 3.05, .02), 2.8, .46, 'wc'); B.dark.box(2.9, .54, .05, off(m, 0, 3.05, -.01), 0x0e1116); }
+    const bt0 = tPlus(t0, L.KI, 1.15), bt1 = tPlus(t1, L.KI, -1.15);
+    ringBox(B.kitchen, bt0, bt1, L.KI - .028, L.KI - .02, 0, 2.2, 0xffffff, { per: .5 }); L.addRingSolid({ t0: bt0, t1: bt1, k0: L.KI - .03, k1: L.KI - .018, y0: 0, y1: 2.2, tag: 'wc' });
+    for (const k of [L.KI - .045, L.KI - .09]) light(...(() => { const p = L.sp(tc, k); return [p[0], 2.55, p[1]]; })(), 1.6, 5, { down: .9 });
+    // vanity: solid-surface counter with 3 basins + mirror, on the back wall (first 40 %)
+    const v0 = tPlus(t0, KW, .25), v1 = tPlus(t0, KW, 2.0); ringBox(B.lam, v0, v1, KW, KW + .022, .78, .86, 0xe9e6e0, { per: .4 }); ringBox(B.dark, v0, v1, KW, KW + .018, .2, .78, 0x2b2f35, { per: .4 });
+    L.addRingSolid({ t0: v0, t1: v1, k0: KW - .01, k1: KW + .024, y0: 0, y1: .9, tag: 'wc' });
+    sweep(B.glass, v0, v1, 6, KW + .002, 1.0, KW + .002, 2.0, {}); ringBox(B.metal, v0, v1, KW + .001, KW + .003, 1.98, 2.02, 0xd8dbde, { per: .5 });
+    for (let q = 0; q < 3; q++) { const m = basis(tPlus(v0, KW, .3 + q * .58), KW + .011, 0); B.paint.add(new T.CylinderGeometry(.17, .13, .06, 20), off(m, 0, .86, 0), 0xf7f7f5); B.metal.add(new T.CylinderGeometry(.012, .012, .2, 8), off(m, 0, .98, -.12).multiply(new T.Matrix4().makeRotationX(.5)), 0xd8dbde); }
+    // three stalls (laminate partitions raised off the floor, doors, wall-hung WCs); the last door stands ajar
+    const s0 = tPlus(t0, KW, 2.35), sw = 1.0, sk = .07;
+    for (let q = 0; q <= 3; q++) { const tq = tPlus(s0, KW, q * sw); ringBox(B.lam, tq, tPlus(tq, KW, .03), KW, KW + sk, .15, 1.95, 0x3d5f66, { n: 1 }); L.addRingSolid({ t0: tq, t1: tPlus(tq, KW, .03), k0: KW, k1: KW + sk, y0: 0, y1: 1.95, tag: 'wc' }); }
+    for (let q = 0; q < 3; q++) { const ta = tPlus(s0, KW, q * sw + .04), tb = tPlus(s0, KW, (q + 1) * sw - .01), m = basis(tPlus(s0, KW, q * sw + .5), KW + .012, 0);
+      B.paint.add(new T.BoxGeometry(.38, .32, .5), off(m, 0, .42, .05), 0xf7f7f5); B.paint.add(new T.BoxGeometry(.36, .05, .44), off(m, 0, .6, .06), 0xfafafa); B.paint.add(new T.BoxGeometry(.4, .5, .12), off(m, 0, .9, -.18), 0xf0f0ee);
+      if (q < 2) { ringBox(B.lam, ta, tb, KW + sk - .004, KW + sk, .15, 1.95, 0x3d5f66, { n: 1 }); L.addRingSolid({ t0: ta, t1: tb, k0: KW + sk - .006, k1: KW + sk + .002, y0: 0, y1: 1.95, tag: 'wc' }); }
+      else { const dm = basis(ta, KW + sk, 0); B.lam.box(.9, 1.8, .03, off(dm, -.45 * Math.cos(.9), 1.05, .45 * Math.sin(.9), -.9), 0x3d5f66); } }
+    // hand dryer + bin by the vanity, sign outside
+    { const m = basis(tPlus(t0, KW, .12), KW + .03, 0); B.metal.box(.12, .55, .3, off(m, 0, .28, 0), 0xb8bcc0); }
+    const m = basis(tc, L.KI + .006, 0); SIGN(off(m, 0, 3.05, .02), 2.8, .46, 'wc'); B.dark.box(2.9, .54, .05, off(m, 0, 3.05, -.01), 0x0e1116); }
   /* ---- posters (lit light boxes) on the plain wall between features ---- */
   { const Ln = arcT(L.TB, L.KI); let pi = 0; for (let s = 9; s < Ln - 9; s += 23) { const t = L.tAtArc(s, L.KI); if (L.inRanges(t, OPEN.map(o => [o.r[0] - .02, o.r[1] + .02])) || L.inRanges(t, L.MV_R)) continue; const m = basis(t, L.KI + .006, 0);
       B.dark.box(1.32, 1.92, .1, off(m, 0, 2.0, .03), 0x111315); SIGN(off(m, 0, 2.0, .085), 1.2, 1.8, 'p' + (pi++ % 4)); } }
@@ -340,7 +363,7 @@ function build(ctx) {
   const bal = (t0, t1, k) => { const n = segs([t0, t1], k, 1.3); sweep(B.glass, t0, t1, n, k, L.MEZZ + .08, k, L.MEZZ + 1.12, {}); ringBox(B.metal, t0, t1, k - .002, k + .004, L.MEZZ + 1.1, L.MEZZ + 1.16, 0xd8dbde, { n });
     ringBox(B.dark, t0, t1, k - .002, k + .004, L.MEZZ, L.MEZZ + .08, 0x2a2d31, { n }); for (let i = 0; i <= n; i++) { const p = L.sp(t0 + (t1 - t0) * i / n, k); B.metal.box(.05, 1.12, .05, new T.Matrix4().makeTranslation(p[0], L.MEZZ + .56, p[1])); } };
   for (const r of subR(full, L.MV_R)) bal(r[0], r[1], L.KM + .006);
-  for (const s of L.STAIRS) { const RUN = L.STAIR_N * L.STAIR_RUN, tEnd = L.tAtArc(s.sb + s.dir * (RUN - .25), s.k); bal(Math.min(s.r[0], s.r[1], tEnd), s.dir > 0 ? tEnd : s.r[1], L.STAIR_K1 + .006);
+  for (const s of [...L.STAIRS, ...L.ESCS]) { const RUN = s.f !== undefined ? L.ESC_LEN - L.ESC_FLAT : L.STAIR_N * L.STAIR_RUN, tEnd = L.tAtArc(s.sb + s.dir * (RUN - .25), s.k); bal(Math.min(s.r[0], s.r[1], tEnd), s.dir > 0 ? tEnd : s.r[1], L.STAIR_K1 + .006);
     const tb = L.tAtArc(s.sb - s.dir * .1, s.k); const n = 3; sweep(B.glass, tb, tb + 1e-5, 1, L.STAIR_K0, L.MEZZ + .08, L.STAIR_K1, L.MEZZ + 1.12);
     const a = L.sp(tb, L.STAIR_K0), b = L.sp(tb, L.STAIR_K1); const len = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[0] - a[0], b[1] - a[1]);
     B.glass.box(.02, 1.04, len, new T.Matrix4().compose(new T.Vector3((a[0] + b[0]) / 2, L.MEZZ + .6, (a[1] + b[1]) / 2), new T.Quaternion().setFromEuler(new T.Euler(0, ang, 0)), new T.Vector3(1, 1, 1)));
@@ -371,7 +394,7 @@ function build(ctx) {
     sweep(B.fix, c0, c1, segs([c0, c1], 1.27, 1), 1.31, L.GATE_H + .495, L.KOUT + .01, L.GATE_H + .495, { m: 1 });
     for (const t of [tPlus(c0, 1.33, .2), tPlus(c1, 1.33, -.2)]) { const p = L.sp(t, 1.33); B.dark.add(new T.CylinderGeometry(.1, .1, L.GATE_H + .5, 12), new T.Matrix4().makeTranslation(p[0], (L.GATE_H + .5) / 2, p[1]), 0x2b3036); L.addSolid({ x: p[0], z: p[1], cyl: .2, y0: 0, y1: 6, tag: 'gate' }); }
     // signs: big lit GATE letters on the glass above the canopy, scan banner over the portal, exit sign inside
-    const mo = basis(gc, L.KF + .004, 0); SIGN(off(mo, 0, 6.2, .02), 6.4, 1.33, 'gate-' + g.id); SIGN(off(mo, 0, L.GATE_H + .175, .32), 5.2, .32, 'gatescan-' + g.id);
+    const mo = basis(gc, L.KF + .004, 0); SIGN(off(mo, 0, 7.15, .03), 6.4, 1.33, 'gate-' + g.id); B.dark.box(6.7, 1.5, .03, off(mo, 0, 7.15, .012), 0x0b0d10);   // above the canopy line of sight, dark backing so low sun glare on the glass cannot wash it out SIGN(off(mo, 0, L.GATE_H + .175, .32), 5.2, .32, 'gatescan-' + g.id);
     const mi = basis(gc, 1.06, 0); SIGN(off(mi, 0, 3.55, 0, Math.PI), 3.0, .5, 'gatein-' + g.id); B.dark.box(3.08, .56, .04, off(mi, 0, 3.55, .025), 0x0e1116); for (const x of [-1.2, 1.2]) B.metal.add(new T.CylinderGeometry(.01, .01, .45, 4), off(mi, x, 4.03, .02));
     // turnstiles: housings every ~1.25 m, lanes between them
     const w = arcT(g1, kc) - arcT(g0, kc) - .8, nh = Math.floor(w / 1.25) + 1, step = w / (nh - 1);
@@ -385,6 +408,8 @@ function build(ctx) {
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[0] - a[0], b[1] - a[1]); B.dark.box(.012, .06, len, new T.Matrix4().compose(new T.Vector3((a[0] + b[0]) / 2, .94, (a[1] + b[1]) / 2), new T.Quaternion().setFromEuler(new T.Euler(0, ang, 0)), new T.Vector3(1, 1, 1)), 0x17c3b2);
       L.addSolid({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, hx: .06, hz: len / 2 + .05, dx: Math.cos(ang), dz: -Math.sin(ang), y0: 0, y1: 1.0, tag: 'queue' }); }
   }
+  /* ---- escalators: up/down pairs, stainless truss, lit glass balustrades, moving steps (instanced, animated) ---- */
+  buildEscalators(B, SIGN);
   /* ---- stairs ground -> upper concourse ---- */
   for (const s of L.STAIRS) {
     const RUN = L.STAIR_N * L.STAIR_RUN, h = L.MEZZ / L.STAIR_N, tAt_ = u => L.tAtArc(s.sb + s.dir * u, s.k), lo = (a, b) => [Math.min(a, b), Math.max(a, b)];
@@ -402,8 +427,8 @@ function build(ctx) {
   }
   /* ---- wayfinding: hanging double-sided signs across the concourse ---- */
   { const k = .74, Ln = arcT(L.TB, k); let n = 0;
-    const ahead = (s, dir) => { const feats = [...L.FV.map(v => ({ s: arcT((v.r[0] + v.r[1]) / 2, k), txt: `SECTIONS ${v.sec}–${v.sec + 1}` })), ...L.GATES.map(g => ({ s: arcT((g.r[0] + g.r[1]) / 2, k), txt: 'GATE ' + g.id })), ...L.KIOSKS.map(q => ({ s: arcT((q.r[0] + q.r[1]) / 2, k), txt: 'FOOD & DRINK' })), ...L.RESTROOMS.map(w => ({ s: arcT((w.r[0] + w.r[1]) / 2, k), txt: 'RESTROOMS' }))]
-        .filter(f => (f.s - s) * dir > 3).sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s)); const out = []; for (const f of feats) if (!out.includes(f.txt) && out.length < 2) out.push(f.txt); if (dir > 0 && s > Ln * .8) out.unshift('LIFT'); if (dir < 0 && s < Ln * .2) out.unshift('EXIT · SOUTH PLAZA'); return out.slice(0, 2); };
+    const ahead = (s, dir) => { const feats = [...L.FV.map(v => ({ s: arcT((v.r[0] + v.r[1]) / 2, k), txt: `SECTIONS ${v.sec}–${v.sec + 1}` })), ...L.GATES.map(g => ({ s: arcT((g.r[0] + g.r[1]) / 2, k), txt: 'GATE ' + g.id })), ...L.KIOSKS.map(q => ({ s: arcT((q.r[0] + q.r[1]) / 2, k), txt: 'FOOD & DRINK' })), ...L.RESTROOMS.map(w => ({ s: arcT((w.r[0] + w.r[1]) / 2, k), txt: 'RESTROOMS' })), ...L.ESCS.map(e => ({ s: arcT((e.r[0] + e.r[1]) / 2, k), txt: 'ESCALATORS' })), ...L.LIFTS.filter(l => l.outer).map(l => ({ s: arcT(l.t, k), txt: "LIFT · OWNER'S OFFICE" }))]
+        .filter(f => (f.s - s) * dir > 3).sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s)); const out = []; for (const f of feats) if (!out.includes(f.txt) && out.length < 2) out.push(f.txt); if (dir > 0 && s > Ln * .8) out.unshift("LIFT · OWNER'S OFFICE"); if (dir < 0 && s < Ln * .2) out.unshift('EXIT · SOUTH PLAZA'); return out.slice(0, 2); };
     for (let s = 14; s < Ln - 10; s += 26) { const t = L.tAtArc(s, k); if (L.inRanges(t, L.MV_R.map(r => [r[0] - .02, r[1] + .02]))) continue;
       for (const dir of [1, -1]) S.atlas2.tile(`way${n}${dir}`, 680, 128, (g, W, H) => { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(0, 0, W, 4); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'left';
         const l = ahead(s, dir); g.fillStyle = GOLD; arrow(g, 62, H / 2, 74, Math.PI); g.fillStyle = '#fff'; g.font = FONT(700, 44); g.fillText(l[0] || 'CONCOURSE', 120, H / 2 - (l[1] ? 22 : 0)); if (l[1]) { g.font = FONT(500, 32); g.fillStyle = '#c9d3e2'; g.fillText(l[1], 120, H / 2 + 26); } });
@@ -414,8 +439,8 @@ function build(ctx) {
   }
   At.c.getContext('2d'); atex.needsUpdate = true;
   /* ---- fan bar on the upper concourse + high tables ---- */
-  S.barSpots = [];
-  for (const f of [.36, .64]) { const k = 1.075, t = tAt(f, k), t0 = tPlus(t, k, -3.2), t1 = tPlus(t, k, 3.2);
+  S.barSpots = []; S.barRuns = [];
+  for (const f of [.36, .64]) { const k = 1.075, t = tAt(f, k), t0 = tPlus(t, k, -3.2), t1 = tPlus(t, k, 3.2); S.barRuns.push({ t0, t1 });
     ringBox(B.lam, t0, t1, 1.062, 1.09, L.MEZZ, L.MEZZ + 1.05, 0x1b2540, { per: .6 }); ringBox(B.metal, t0, t1, 1.058, 1.094, L.MEZZ + 1.05, L.MEZZ + 1.1, 0xe6e8ea, { per: .6 });
     L.addRingSolid({ t0, t1, k0: 1.058, k1: 1.096, y0: L.MEZZ, y1: L.MEZZ + 1.15, tag: 'bar' });
     const m = basis(t, 1.1, 0); SIGN(off(m, 0, L.MEZZ + 2.6, -.02, Math.PI), 3.6, .6, 'fanbar'); B.dark.box(3.7, .68, .05, off(m, 0, L.MEZZ + 2.6, .01), 0x0e1116);
@@ -424,7 +449,7 @@ function build(ctx) {
     for (let i = 0; i < 5; i++) { const tt = t0 + (t1 - t0) * (i + .5) / 5; S.stools = S.stools || []; S.stools.push({ t: tt }); }
   }
   /* ---- lift: glass shaft, landings, car ---- */
-  buildLift(B);
+  S.lifts = L.LIFTS.map(LF => ({ LF, li: buildLift(B, LF) }));
   /* ---- assemble ---- */
   const add = (b, mat, o) => { const me = b.mesh(mat, o); if (me) root.add(me); return me; };
   add(B.floor, M.floor, { name: 'floor' }); add(B.tile, M.tile, { name: 'tile' }); add(B.wall, M.wall, { name: 'wall' }); add(B.conc, M.conc, { name: 'conc' }); add(B.kitchen, M.kitchen, { name: 'kitchen' });
@@ -436,19 +461,102 @@ function build(ctx) {
   // light fixtures under the rake/slab (instanced: 1 draw)
   { const g = new T.BoxGeometry(2.2, .06, .22), im = new T.InstancedMesh(g, M.fix, S.fixtures.length), o = new T.Object3D();
     S.fixtures.forEach((f, i) => { const m = basis(f.t, f.k, f.y - .03); o.matrix.copy(m); im.setMatrixAt(i, m); }); im.name = 'si-led-fixtures'; im.userData.noAO = true; im.castShadow = false; root.add(im); }
+  if (S.esc) root.add(S.esc.im);
   // turnstile tripods (animated, 1 draw)
   { const B3 = new Batch(); for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; B3.add(new T.CylinderGeometry(.022, .022, .5, 8), new T.Matrix4().makeRotationX(a).multiply(new T.Matrix4().makeTranslation(0, .25, 0)).premultiply(new T.Matrix4().makeRotationZ(Math.PI / 2)).premultiply(new T.Matrix4().makeRotationY(Math.PI / 2))); }
     B3.add(new T.CylinderGeometry(.06, .06, .1, 12), new T.Matrix4().makeRotationZ(Math.PI / 2).premultiply(new T.Matrix4().makeRotationY(Math.PI / 2)));
     const g = mergeGeometries(B3.l); g.setAttribute('aLight', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(.6), 3));
     const im = new T.InstancedMesh(g, M.metal, tri.length); tri.forEach((m, i) => im.setMatrixAt(i, m)); im.name = 'si-tripods'; im.castShadow = true; root.add(im); S.tripods = { im, base: tri }; }
-  root.add(S.lift.group);
+  S.lifts.forEach(c => root.add(c.li.group));
   ctx.scene.add(root);
   S.built = true;
 }
 
 /* ------------------------------------------------------------------ lift */
-function buildLift(B) {
-  const LF = L.LIFT, M = S.mats, g = new T.Group(); g.name = 'si-lift';
+/* 3D food props (procedural, original): hot dogs, burgers, pizza, popcorn, cups, gelato, pretzels */
+const FOODC = { bun: 0xd9a05b, bunT: 0xb8772f, dog: 0x8e3a22, mustard: 0xe0b31b, patty: 0x4a2a1a, cheese: 0xf2b52a, lettuce: 0x4f9a35, tomato: 0xc63a2a, crust: 0xd8a252, sauce: 0xb83224, mozz: 0xf3e2b0, pep: 0x9e2a20 };
+function food3D(B, m, kind, x0, y0, z0) {
+  const P = (x, y, z, ry = 0) => off(m, x0 + x, y0 + y, z0 + z, ry);
+  const cyl = (rt, rb, h, seg = 16) => new T.CylinderGeometry(rt, rb, h, seg);
+  const items = kind === 'pizza' ? 3 : 5;
+  for (let i = 0; i < items; i++) { const x = -.36 + i * (.72 / (items - 1)), z = (i % 2 ? .07 : -.05);
+    if (kind === 'grill' || kind === 'street') {
+      if (i % 2 === 0) { const b = new T.CapsuleGeometry(.03, .14, 4, 10); b.rotateZ(Math.PI / 2); B.paint.add(b, P(x, .03, z, .3), FOODC.bun); const d = new T.CapsuleGeometry(.017, .17, 4, 8); d.rotateZ(Math.PI / 2); B.paint.add(d, P(x, .052, z, .3), FOODC.dog);
+        const mu = new T.CapsuleGeometry(.005, .13, 2, 6); mu.rotateZ(Math.PI / 2); B.paint.add(mu, P(x, .071, z, .3), FOODC.mustard); }
+      else { let y = 0; for (const [r, h, c] of [[.055, .025, FOODC.bun], [.058, .018, FOODC.patty], [.06, .006, FOODC.cheese], [.062, .008, FOODC.lettuce], [.05, .007, FOODC.tomato]]) { B.paint.add(cyl(r, r, h, 18), P(x, y + h / 2, z), c); y += h; }
+        const top = new T.SphereGeometry(.056, 18, 8, 0, TAU, 0, Math.PI / 2); top.scale(1, .7, 1); B.paint.add(top, P(x, y, z), FOODC.bunT); }
+    } else if (kind === 'pizza') {
+      B.paint.add(cyl(.16, .16, .018, 28), P(x, .009, 0), FOODC.crust); B.paint.add(cyl(.145, .145, .006, 28), P(x, .02, 0), FOODC.sauce); B.paint.add(cyl(.14, .14, .005, 28), P(x, .025, 0), FOODC.mozz);
+      for (let q = 0; q < 7; q++) { const a = q / 7 * TAU, r = .03 + (q % 3) * .035; B.paint.add(cyl(.018, .018, .006, 10), P(x + Math.cos(a) * r, .029, Math.sin(a) * r), FOODC.pep); }
+    } else if (kind === 'snack') {
+      const bk = cyl(.07, .05, .16, 16); B.paint.add(bk, P(x, .08, z), i % 2 ? 0xd12c2c : 0xf4f1ea); for (let q = 0; q < 9; q++) B.paint.add(new T.IcosahedronGeometry(.018, 0), P(x + Math.cos(q * 2.4) * .04, .165 + (q % 3) * .012, z + Math.sin(q * 2.4) * .04), 0xfff0b3);
+    } else if (kind === 'cafe') {
+      B.metal.add(cyl(.075, .075, .08, 16), P(x, .04, z), 0xb8bcc0); B.paint.add(new T.SphereGeometry(.07, 14, 8, 0, TAU, 0, Math.PI / 2), P(x, .08, z), [0xf7d6e0, 0xc8e6c9, 0xfff3b0, 0xd7b899, 0xf4a6a6][i]);
+    }
+  }
+}
+function cups(B, m, x, y, z, kind) {     // stacked cups and two filled drinks on the counter
+  const cyl = (rt, rb, h) => new T.CylinderGeometry(rt, rb, h, 14);
+  for (let i = 0; i < 4; i++) B.paint.add(cyl(.042, .032, .11), off(m, x - .18, y + .055 + i * .02, z), 0xf4f4f0);
+  for (const [dx, c] of [[.0, kind === 'bar' ? 0xe0a526 : 0x5a2f1c], [.11, kind === 'bar' ? 0xd99a1f : 0xf4f4f0]]) { B.glass.add(cyl(.04, .032, .13), off(m, x + dx, y + .065, z)); B.paint.add(cyl(.037, .03, .1), off(m, x + dx, y + .05, z), c);
+    if (kind === 'bar') B.paint.add(cyl(.039, .039, .02), off(m, x + dx, y + .115, z), 0xfbf6e6); else B.dark.add(cyl(.043, .043, .012), off(m, x + dx, y + .136, z), 0xf4f4f0); }
+}
+/* fan bar stools: the credited bar_chair_round_01 GLB, instanced (one draw per sub-mesh) */
+async function barStools(root) {
+  const spots = []; for (const b of S.barSpots || []) for (let q = 0; q < 3; q++) { const a = q / 3 * TAU + .4; spots.push([b.x + Math.cos(a) * .72, b.z + Math.sin(a) * .72, -a + Math.PI / 2]); }
+  for (const bar of S.barRuns || []) for (let q = 0; q < 6; q++) { const t = bar.t0 + (bar.t1 - bar.t0) * (q + .5) / 6, p = L.sp(t, 1.045), f = L.frame(t, 1.045); spots.push([p[0], p[1], Math.atan2(f.nx, f.nz)]); }
+  if (!spots.length || !A) return;
+  const g = await A.gltf('models/bar_chair_round_01.glb'); if (!g) { console.warn('[stadium-interior] bar stools: model missing'); return; }
+  g.scene.updateMatrixWorld(true); const parts = []; g.scene.traverse(o => { if (o.isMesh) parts.push(o); });
+  const o = new T.Object3D(), box = new T.Box3().setFromObject(g.scene), sc = .78 / Math.max(.01, box.max.y - box.min.y);   // ~78 cm bar stool
+  for (const pm of parts) { const im = new T.InstancedMesh(pm.geometry, pm.material, spots.length); im.name = 'si-bar-stools'; im.castShadow = true; im.receiveShadow = true;
+    spots.forEach(([x, z, ry], i) => { o.position.set(x, L.MEZZ - box.min.y * sc, z); o.rotation.set(0, ry, 0); o.scale.setScalar(sc); o.updateMatrix(); im.setMatrixAt(i, o.matrix.clone().multiply(pm.matrixWorld)); });
+    root.add(im); }
+}
+function quadG(pts) {          // pts: 4 [x,y,z] corners (a,b,c,d) -> 2 triangles, both windings so it reads from either side
+  const P = []; for (const [i, j, k] of [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]]) P.push(...pts[i], ...pts[j], ...pts[k]);
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+}
+function buildEscalators(B, SIGN) {
+  const lanesK = L.ESC_LANES, Y = u => L.escY(u), n = 22, steps = [];
+  for (const e of L.ESCS) {
+    const P = (u, k, y) => { const p = L.sp(L.tAtArc(e.sb + e.dir * u, e.k), k); return [p[0], y, p[1]]; };
+    for (let i = 0; i < n; i++) { const u0 = L.ESC_LEN * i / n, u1 = L.ESC_LEN * (i + 1) / n, y0 = Y(u0), y1 = Y(u1);
+      // truss soffit + side cladding (stainless), skirt, balustrade glass, LED strip, black handrail
+      B.metal.add(quadG([P(u0, L.STAIR_K0, y0 - .55), P(u1, L.STAIR_K0, y1 - .55), P(u1, L.STAIR_K1, y1 - .55), P(u0, L.STAIR_K1, y0 - .55)]), null, 0xb8bcc0);
+      for (const k of [L.STAIR_K0, L.STAIR_K1]) B.metal.add(quadG([P(u0, k, y0 - .55), P(u1, k, y1 - .55), P(u1, k, y1 + .12), P(u0, k, y0 + .12)]), null, 0xd5d8db);
+      for (const k of [lanesK[0][0], lanesK[0][1], lanesK[1][0], lanesK[1][1]]) {
+        B.glass.add(quadG([P(u0, k, y0 + .14), P(u1, k, y1 + .14), P(u1, k, y1 + .96), P(u0, k, y0 + .96)]));
+        B.fix.add(quadG([P(u0, k, y0 + .965), P(u1, k, y1 + .965), P(u1, k, y1 + .985), P(u0, k, y0 + .985)]));          // lit strip under the rail
+        B.dark.add(quadG([P(u0, k - .0025, y0 + 1.0), P(u1, k - .0025, y1 + 1.0), P(u1, k + .0025, y1 + 1.0), P(u0, k + .0025, y0 + 1.0)]), null, 0x111214); }
+      B.dark.add(quadG([P(u0, lanesK[0][1], y0 + .02), P(u1, lanesK[0][1], y1 + .02), P(u1, lanesK[1][0], y1 + .02), P(u0, lanesK[1][0], y0 + .02)]), null, 0x2a2d31);   // divider deck
+    }
+    // comb plates at both ends + yellow safety edge
+    for (const [u, y] of [[-.15, 0], [L.ESC_LEN - .7, L.MEZZ]]) for (const lk of lanesK) { B.metal.add(quadG([P(u, lk[0], y + .012), P(u + .85, lk[0], y + .012), P(u + .85, lk[1], y + .012), P(u, lk[1], y + .012)]), null, 0xc9ccd0);
+      B.paint.add(quadG([P(u + (y ? 0 : .78), lk[0], y + .015), P(u + (y ? .07 : .85), lk[0], y + .015), P(u + (y ? .07 : .85), lk[1], y + .015), P(u + (y ? 0 : .78), lk[1], y + .015)]), null, 0xf2c230); }
+    // overhead sign at the foot of the pair (both faces)
+    const mb = basis(L.tAtArc(e.sb - e.dir * 1.4, e.k), e.k, 0); SIGN(off(mb, .026, 3.2, 0, Math.PI / 2), 2.4, .4, 'esc'); SIGN(off(mb, -.026, 3.2, 0, -Math.PI / 2), 2.4, .4, 'esc'); B.dark.box(.04, .47, 2.48, off(mb, 0, 3.2, 0), 0x0e1116);
+    const mt = basis(L.tAtArc(e.sb + e.dir * (L.ESC_LEN + .9), e.k), e.k, 0); SIGN(off(mt, .026, L.MEZZ + 2.7, 0, Math.PI / 2), 2.4, .4, 'escdn'); SIGN(off(mt, -.026, L.MEZZ + 2.7, 0, -Math.PI / 2), 2.4, .4, 'escdn'); B.dark.box(.04, .47, 2.48, off(mt, 0, L.MEZZ + 2.7, 0), 0x0e1116);
+    for (let li = 0; li < 2; li++) { const kc = (lanesK[li][0] + lanesK[li][1]) / 2, w = (lanesK[li][1] - lanesK[li][0]) * 15.5; steps.push({ e, kc, w, sgn: li === 0 ? 1 : -1, off: Math.random() * .4 });
+      light(...(() => { const p = P(L.ESC_LEN / 2, kc, 0); return [p[0], L.soffit(e.k) - .3, p[2]]; })(), 2.2, 9, { down: .8 }); }
+  }
+  // moving steps: one InstancedMesh, positions rewritten every frame
+  const pitch = .4, per = Math.ceil(L.ESC_LEN / pitch), g = new T.BoxGeometry(1, .2, pitch - .02); g.translate(0, -.1, 0);
+  g.setAttribute('aLight', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(.55), 3));
+  const mat = new T.MeshStandardMaterial({ color: 0x5a5e63, metalness: .7, roughness: .45 });
+  const im = new T.InstancedMesh(g, mat, steps.length * per); im.name = 'si-esc-steps'; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false;
+  S.esc = { im, steps, per, pitch, t: 0 };
+}
+function escUpdate(dt) {
+  const E = S.esc; if (!E) return; if (!S.reduced) E.t += dt * L.ESC_V; const o = new T.Object3D(); let i = 0;
+  for (const s of E.steps) { const e = s.e;
+    for (let j = 0; j < E.per; j++) { let u = (j * E.pitch + s.off + s.sgn * E.t) % L.ESC_LEN; if (u < 0) u += L.ESC_LEN;
+      const t = L.tAtArc(e.sb + e.dir * u, e.k), p = L.sp(t, s.kc), f = L.frame(t, s.kc), ys = L.escY(Math.floor(u / E.pitch) * E.pitch + E.pitch * .5);
+      o.position.set(p[0], Math.min(L.escY(u), ys) + .005, p[1]); o.rotation.set(0, Math.atan2(f.tx, f.tz), 0); o.scale.set(s.w, 1, 1); o.updateMatrix(); E.im.setMatrixAt(i++, o.matrix); } }
+  E.im.instanceMatrix.needsUpdate = true;
+}
+function buildLift(B, LF) {
+  const M = S.mats, g = new T.Group(); g.name = 'si-lift-' + (LF.id || 'south');
   const W = new T.Matrix4().makeBasis(new T.Vector3(LF.ux, 0, LF.uz), new T.Vector3(0, 1, 0), new T.Vector3(LF.vx, 0, LF.vz)).setPosition(LF.cx, 0, LF.cz);   // local x = u (door side), z = v
   const at = (x, y, z) => W.clone().multiply(new T.Matrix4().makeTranslation(x, y, z));
   const hu = LF.hu, hv = LF.hv, top = LF.top;
@@ -456,7 +564,15 @@ function buildLift(B) {
   for (const [x, z] of [[hu, hv], [hu, -hv], [-hu, hv], [-hu, -hv]]) B.metal.box(.14, top + .9, .14, at(x, (top + .9) / 2, z), 0xd0d3d6);
   for (let y = 0; y <= top; y += 3.05) { B.dark.box(2 * hu + .1, .12, .1, at(0, y + .06, hv), 0x24282d); B.dark.box(2 * hu + .1, .12, .1, at(0, y + .06, -hv), 0x24282d); B.dark.box(.1, .12, 2 * hv + .1, at(-hu, y + .06, 0), 0x24282d); B.dark.box(.1, .12, 2 * hv + .1, at(hu, y + .06, 0), 0x24282d); }
   B.glass.box(2 * hu, top, .02, at(0, top / 2, hv)); B.glass.box(2 * hu, top, .02, at(0, top / 2, -hv)); B.glass.box(.02, top, 2 * hv, at(-hu, top / 2, 0));
-  const lands = [0, L.MEZZ];
+  const lands = LF.outer ? [0, L.MEZZ] : [0, L.MEZZ, ...L.UTIERS.map(T => T.row3)];
+  // upper-tier landings: slab + glass rails from the car door to row 4 (shown once the tier is built)
+  if (!LF.outer) S.landG = L.ULAND.map(D => { const lb = { tile: new Batch(), metal: new Batch(), glass: new Batch(), conc: new Batch() }, cu = (D.u0 + D.u1) / 2, cv = (D.v0 + D.v1) / 2, du = D.u1 - D.u0, dv = D.v1 - D.v0;
+    lb.tile.box(du, .04, dv, at(cu, D.y - .02, cv)); lb.conc.box(du, .32, dv, at(cu, D.y - .2, cv), 0xb9b4ab);
+    for (const v of [D.v0 + .03, D.v1 - .03]) { lb.glass.box(du, 1.0, .02, at(cu, D.y + .55, v)); lb.metal.box(du, .05, .06, at(cu, D.y + 1.08, v), 0xd0d3d6); }
+    for (const [v0, v1] of [[D.v0, -LF.doorW - .1], [LF.doorW + .1, D.v1]]) if (v1 - v0 > .05) { lb.glass.box(.02, 1.0, v1 - v0, at(D.u0 + .03, D.y + .55, (v0 + v1) / 2)); lb.metal.box(.06, .05, v1 - v0, at(D.u0 + .03, D.y + 1.08, (v0 + v1) / 2), 0xd0d3d6); }
+    const gg = new T.Group(); gg.name = 'si-landing-' + D.L; gg.visible = false;
+    for (const [k, m] of [['tile', M.tile], ['conc', M.conc], ['metal', M.metal], ['glass', M.glass]]) { const me = lb[k].mesh(m, { name: 'landing', bake: false, cast: k !== 'glass' }); if (me) gg.add(me); }
+    g.add(gg); return gg; });
   for (let i = 0; i < lands.length; i++) { const y0 = lands[i], y1 = i + 1 < lands.length ? lands[i + 1] : top; B.glass.box(.02, y1 - y0 - 2.6, 2 * hv, at(hu, (y0 + 2.6 + y1) / 2, 0));
     // landing portal: stainless frame, header with floor indicator
     B.metal.box(.12, 2.5, .14, at(hu + .02, y0 + 1.25, LF.doorW + .07)); B.metal.box(.12, 2.5, .14, at(hu + .02, y0 + 1.25, -LF.doorW - .07)); B.metal.box(.12, .2, 2 * LF.doorW + .28, at(hu + .02, y0 + 2.4, 0));
@@ -467,6 +583,13 @@ function buildLift(B) {
   // landing slab bridging the shaft and the upper-concourse end + its soffit; mezz landing rails
   const lp = new T.Vector3(LF.cx + LF.ux * (hu + .3), 0, LF.cz + LF.uz * (hu + .3)); const pad = .62;
   B.tile.box(pad, .3, 2 * LF.doorW + 1.2, at(hu + pad / 2, L.MEZZ - .15, 0)); L.addSolid({ x: lp.x + LF.ux * .01, z: lp.z + LF.uz * .01, hx: pad / 2 + .02, hz: LF.doorW + .6, dx: LF.ux, dz: LF.uz, y0: L.MEZZ_UNDER, y1: L.MEZZ, tag: 'liftpad' });
+  if (LF.outer) {   // bridge through the facade to the upper concourse: slab, side glass, portal frame, soffit light
+    const bl = 2.3, bw = 2 * LF.doorW + .5; B.tile.box(bl, .06, bw, at(hu + bl / 2, L.MEZZ - .03, 0)); B.conc.box(bl, .3, bw, at(hu + bl / 2, L.MEZZ - .2, 0), 0xb9b4ab);
+    for (const z of [-1, 1]) { B.glass.box(.7, 1.0, .02, at(hu + .35, L.MEZZ + .55, z * (bw / 2 - .02))); B.metal.box(.7, .05, .06, at(hu + .35, L.MEZZ + 1.08, z * (bw / 2 - .02)), 0xd0d3d6);
+      B.dark.box(.3, 2.9, .16, at(hu + .75, L.MEZZ + 1.3, z * (bw / 2 + .05)), 0x24282d); }
+    B.dark.box(.3, .3, bw + .4, at(hu + .75, L.MEZZ + 2.75, 0), 0x24282d); B.fix.box(.8, .02, .5, at(hu + .9, L.MEZZ + 2.58, 0));
+    light(LF.cx + LF.ux * (hu + 1), L.MEZZ + 2.5, LF.cz + LF.uz * (hu + 1), 1.8, 6, { down: .8 }); light(LF.cx + LF.ux * (hu + 1), 2.6, LF.cz + LF.uz * (hu + 1), 1.4, 6, { down: .8 });
+  }
   // lift sign at the concourse end (faces the concourse), above the ground door and the upper door
   for (const y of [3.35, L.MEZZ + 2.75]) { B.sign2.add(quadUV(2.9, .36, S.atlas2.tiles.lift), at(hu + .2, y, 0).multiply(new T.Matrix4().makeRotationY(Math.PI / 2))); B.dark.box(.04, .42, 2.98, at(hu + .18, y, 0), 0x0e1116); }
   // landing doors (animated): 2 stainless leaves per landing
@@ -481,7 +604,7 @@ function buildLift(B) {
   CB.metal.box(.04, ch, 2 * cv, lc(-cu, ch / 2, 0), 0xcfd3d6); CB.glass.box(2 * cu, ch - .1, .02, lc(0, ch / 2, cv)); CB.glass.box(2 * cu, ch - .1, .02, lc(0, ch / 2, -cv));
   for (const z of [-cv + .06, cv - .06]) CB.metal.add(new T.CylinderGeometry(.02, .02, 2 * cu - .3, 8), lc(0, .95, z).multiply(new T.Matrix4().makeRotationZ(Math.PI / 2)));
   CB.metal.box(.05, ch, cv - LF.doorW, lc(cu, ch / 2, (cv + LF.doorW) / 2)); CB.metal.box(.05, ch, cv - LF.doorW, lc(cu, ch / 2, -(cv + LF.doorW) / 2)); CB.metal.box(.05, ch - 2.32, 2 * LF.doorW, lc(cu, (ch + 2.32) / 2, 0));
-  S.atlas.tile('liftpanel', 64, 192, (gg, w, h) => { gg.fillStyle = '#1a1d21'; gg.fillRect(0, 0, w, h); ['4', '3', '2', '1'].forEach((n, i) => { gg.fillStyle = '#9fe9ff'; gg.beginPath(); gg.arc(32, 30 + i * 40, 13, 0, TAU); gg.fill(); gg.fillStyle = '#0d2530'; gg.font = FONT(800, 18); gg.textAlign = 'center'; gg.textBaseline = 'middle'; gg.fillText(n, 32, 31 + i * 40); }); });
+  if (!S.atlas.tiles.liftpanel) S.atlas.tile('liftpanel', 64, 192, (gg, w, h) => { gg.fillStyle = '#1a1d21'; gg.fillRect(0, 0, w, h); ['4', '3', '2', '1'].forEach((n, i) => { gg.fillStyle = '#9fe9ff'; gg.beginPath(); gg.arc(32, 30 + i * 40, 13, 0, TAU); gg.fill(); gg.fillStyle = '#0d2530'; gg.font = FONT(800, 18); gg.textAlign = 'center'; gg.textBaseline = 'middle'; gg.fillText(n, 32, 31 + i * 40); }); });
   S.atex.needsUpdate = true;
   CB.sign.add(quadUV(.12, .36, S.atlas.tiles.liftpanel || S.atlas2.tiles.liftpanel), lc(cu - .03, 1.25, LF.doorW + .2).multiply(new T.Matrix4().makeRotationY(-Math.PI / 2)));
   const put = (b, mat, bake) => { const m = b.mesh(mat, { lights: cl, bake, cast: mat !== M.glass, name: 'lift-car' }); if (m) car.add(m); return m; };
@@ -491,27 +614,30 @@ function buildLift(B) {
   // floor indicators above the landing doors (dynamic canvas)
   const ic = canvas(256, 64, () => {}), it = new T.CanvasTexture(ic); it.colorSpace = T.SRGBColorSpace; const im = new T.MeshBasicMaterial({ map: it, toneMapped: false });
   for (const y of lands) { const q = new T.Mesh(new T.PlaneGeometry(.62, .16), im); q.position.copy(new T.Vector3(hu + .085, y + 2.62, 0).applyMatrix4(W)); q.quaternion.setFromRotationMatrix(W.clone().multiply(new T.Matrix4().makeRotationY(Math.PI / 2))); g.add(q); }
-  S.lift = { group: g, car, carRoot, doors, cdoors, W, ic, it, lastLabel: '', state: 'idle', timer: 0, queue: null, dir: 0 };
+  return { group: g, car, carRoot, doors, cdoors, W, ic, it, lastLabel: '', state: 'idle', timer: 0, queue: null, dir: 0 };
 }
 function drawIndicator() {
-  const LF = L.LIFT, li = S.lift, fl = LF.floors.reduce((b, f) => Math.abs(f.y - LF.y) < Math.abs(b.y - LF.y) ? f : b, LF.floors[0]), dir = li.state === 'moving' ? Math.sign(LF.target - LF.y) : 0;
+  const LF = CL.LF, li = CL.li, fl = LF.floors.reduce((b, f) => Math.abs(f.y - LF.y) < Math.abs(b.y - LF.y) ? f : b, LF.floors[0]), dir = li.state === 'moving' ? Math.sign(LF.target - LF.y) : 0;
   const label = fl.id + dir; if (label === li.lastLabel) return; li.lastLabel = label;
   const g = li.ic.getContext('2d'); g.fillStyle = '#05070a'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#ff9a3c'; g.font = FONT(700, 34); g.textAlign = 'center'; g.textBaseline = 'middle';
-  const names = { ground: 'G', upper: 'U', office: 'O', suites: 'S' }; g.fillText((dir > 0 ? '▲ ' : dir < 0 ? '▼ ' : '') + names[fl.id] + ' · ' + fl.label.split(' ')[0].toUpperCase(), 128, 34); li.it.needsUpdate = true;
+  const names = { ground: 'G', upper: 'U', office: 'O', suites: 'S', tier1: 'T1', tier2: 'T2', tier3: 'T3' }; g.fillText((dir > 0 ? '▲ ' : dir < 0 ? '▼ ' : '') + (names[fl.id] || '') + ' · ' + fl.label.split(' ')[0].toUpperCase(), 128, 34); li.it.needsUpdate = true;
 }
 
 /* ------------------------------------------------------------------ lift logic */
 const LIFT_SPEED = 3.2;
-function inCar(p) { const [u, v] = L.liftLocal(p.x, p.z); return Math.abs(u) < L.LIFT.cu && Math.abs(v) < L.LIFT.cv && Math.abs(p.y - L.LIFT.y) < .6; }
-function atLanding(p) { const [u, v] = L.liftLocal(p.x, p.z), LF = L.LIFT; if (u < LF.hu - .1 || u > LF.hu + 2.6 || Math.abs(v) > 1.6) return null; return LF.floors.find(f => f.y <= L.MEZZ + .01 && Math.abs(p.y - f.y) < .7) || null; }
+let CL = null;                                  // the lift the logic below works on (S.lifts entry)
+function inCar(p) { const [u, v] = L.liftLocal(p.x, p.z, CL.LF); return Math.abs(u) < CL.LF.cu && Math.abs(v) < CL.LF.cv && Math.abs(p.y - CL.LF.y) < .6; }
+function carOf(p) { if (!S.lifts) return null; for (const c of S.lifts) { CL = c; if (inCar(p)) return c; } return null; }
+function landingOf(p) { if (!S.lifts) return null; for (const c of S.lifts) { CL = c; const f = atLanding(p); if (f) return [c, f]; } return null; }
+function atLanding(p) { const LF = CL.LF, [u, v] = L.liftLocal(p.x, p.z, LF); if (u < LF.hu - .1 || u > LF.hu + 2.6 || Math.abs(v) > 3) return null; return LF.floors.find(f => (f.y <= L.MEZZ + .01 && Math.abs(v) < 1.6 || f.tier && f.tier <= (L.STATE.upper | 0)) && Math.abs(p.y - f.y) < .7) || null; }
 function sendTo(i) {
-  const LF = L.LIFT, li = S.lift, f = LF.floors[i]; if (!f) return false;
+  const LF = CL.LF, li = CL.li, f = LF.floors[i]; if (!f || (f.tier && f.tier > (L.STATE.upper | 0))) return false;
   li.queue = i; if (Math.abs(LF.y - f.y) < .01 && li.state !== 'moving') { li.state = 'opening'; li.arrived = i; return true; }
   li.state = LF.doorOpen > .01 ? 'closing' : 'moving'; return true;
 }
 function liftUpdate(dt, ctx) {
-  const LF = L.LIFT, li = S.lift; if (!li) return;
-  const p = ctx.refs.player.position, blockDoor = () => { const [u, v] = L.liftLocal(p.x, p.z); return Math.abs(v) < LF.doorW + .1 && u > LF.cu - .2 && u < LF.hu + .5 && Math.abs(p.y - LF.y) < 1; };
+  const LF = CL.LF, li = CL.li; if (!li) return;
+  const p = ctx.refs.player.position, blockDoor = () => { const [u, v] = L.liftLocal(p.x, p.z, LF); return Math.abs(v) < LF.doorW + .1 && u > LF.cu - .2 && u < LF.hu + .5 && Math.abs(p.y - LF.y) < 1; };
   if (li.state === 'closing') { if (blockDoor()) { li.state = 'opening'; } else { LF.doorOpen = Math.max(0, LF.doorOpen - dt / .9); if (LF.doorOpen <= 0) li.state = li.queue !== null && Math.abs(LF.floors[li.queue].y - LF.y) > .01 ? 'moving' : 'idle'; } }
   else if (li.state === 'opening') { LF.doorOpen = Math.min(1, LF.doorOpen + dt / .9); if (LF.doorOpen >= 1) { li.state = 'open'; li.timer = 0; if (li.arrived !== undefined) { const f = LF.floors[li.arrived]; li.arrived = undefined; if (f.room) li.enterRoom = { room: f.room, t: .35 }; } } }
   else if (li.state === 'open') { li.timer += dt; if (li.timer > 7 && !inCar(p) && !blockDoor()) li.state = 'closing'; }
@@ -520,7 +646,7 @@ function liftUpdate(dt, ctx) {
     const v = Math.sign(d) * Math.min(LIFT_SPEED, Math.abs(d) * 2.2 + .35); const step = Math.abs(v * dt) >= Math.abs(d) ? d : v * dt; LF.y += step; if (carry) p.y = LF.y;
     if (Math.abs(tgt - LF.y) < 1e-3) { LF.y = tgt; if (carry) p.y = tgt; li.state = 'opening'; li.arrived = li.queue; ctx.bus && ctx.bus.emit('liftArrive', { floor: LF.floors[li.queue].id }); }
   }
-  if (li.enterRoom) { li.enterRoom.t -= dt; if (li.enterRoom.t <= 0) { const r = li.enterRoom.room; li.enterRoom = null; if (inCar(p) && ctx.interiors && !ctx.interiors.active) { S.pendingRoom = r; ctx.interiors.enter(r); } } }
+  if (li.enterRoom) { li.enterRoom.t -= dt; if (li.enterRoom.t <= 0) { const r = li.enterRoom.room; li.enterRoom = null; if (inCar(p) && ctx.interiors && !ctx.interiors.active) { S.pendingRoom = r; S.pendingLift = CL; ctx.interiors.enter(r); } } }
   // animate: car height, car + landing doors
   li.car.position.y = LF.y; const o = LF.doorOpen, e = o * o * (3 - 2 * o);
   li.cdoors.forEach(d => { d.position.z = d.userData.s * (LF.doorW / 2 + e * (LF.doorW - .02)); });
@@ -529,38 +655,6 @@ function liftUpdate(dt, ctx) {
 }
 
 /* ------------------------------------------------------------------ people (Rocketbox via characters.spawn) */
-function buildPeople(ctx) {
-  const P = S.people, add = (kind, opts, place) => P.push({ kind, opts, place, obj: null });
-  // vendors behind every counter, queues at the busiest stands, stewards at the gates, walkers on both levels
-  for (const sp of S.kioskSpots || []) { const t = (sp.t0 + sp.t1) / 2; add('vendor', { pose: 'serve', seed: 300 + P.length }, { t, k: L.KI - .045, y: 0, face: 1 });
-    if (sp.t1 - sp.t0 > .05 || true) add('vendor', { pose: 'talk', seed: 330 + P.length }, { t: tPlus(t, L.KI, 2.2), k: L.KI - .05, y: 0, face: 1 }); }
-  const q = (S.kioskSpots || []).filter((_, i) => i % 2 === 0);
-  for (const sp of q) { const t = sp.t0 + (sp.t1 - sp.t0) * (sp.lanes === 2 ? .28 : .5); for (let i = 0; i < 3; i++) add('fan', { pose: i === 1 ? 'talk' : 'idle', seed: 400 + P.length }, { t, k: L.KI + .058 + i * .045, y: 0, face: -1 }); }
-  for (const g of L.GATES) add('steward', { pose: 'idle', seed: 500 + P.length }, { t: tPlus(g.r[0], 1.08, 1.0), k: 1.06, y: 0, face: 1, yawOff: .6 });
-  for (let i = 0; i < 6; i++) add(i % 2 ? 'fan' : 'pedestrian', { pose: 'idle', seed: 600 + i, speed: 1.3 }, { walk: true, s: (i * .17 + .05), k: i < 4 ? .72 + (i % 2) * .08 : 1.0, y: i < 4 ? 0 : L.MEZZ, dir: i % 2 ? 1 : -1, v: 1.25 + (i % 3) * .12 });
-  for (const b of S.barSpots || []) if (Math.random() < .7) add('fan', { pose: 'talk', seed: 700 + P.length }, { x: b.x + .55, z: b.z, y: L.MEZZ, yaw: Math.atan2(b.x - (b.x + .55), 0) });
-}
-function placePerson(pp) {
-  const pl = pp.place, o = pp.obj; if (!o) return;
-  if (pl.x !== undefined) { o.position.set(pl.x, pl.y, pl.z); o.rotation.y = pl.yaw || 0; return; }
-  const f = F(pl.t, pl.k); o.position.set(f.x, pl.y, f.z);
-  let zx = f.tz, zz = -f.tx; if (zx * f.nx + zz * f.nz < 0) { zx = -zx; zz = -zz; }
-  const fx = zx * pl.face, fz = zz * pl.face; o.rotation.y = Math.atan2(fx, fz) + Math.PI + (pl.yawOff || 0);   // spawned people face local -z
-}
-function peopleUpdate(dt, ctx) {
-  if (!S.people.length || !ctx.characters || typeof ctx.characters.spawn !== 'function') return; const cam = ctx.camera.position, budget = { low: 4, medium: 8, high: 14, cinematic: 20 }[S.tier] || 12;
-  const live = !!(ctx.refs && ctx.refs.ball && ctx.refs.ball.visible);
-  // walkers move along their ring and turn at the ends
-  for (const pp of S.people) { const pl = pp.place; if (!pl.walk) continue; const Ln = arcT(L.TB, pl.k); pl.s += pl.dir * pl.v * dt / Ln; if (pl.s > .97 || pl.s < .03) { pl.dir *= -1; pl.s = Math.max(.03, Math.min(.97, pl.s)); }
-    const t = L.tAtArc(pl.s * Ln, pl.k), f = F(t, pl.k); pp.wx = f.x; pp.wz = f.z; pp.wyaw = Math.atan2(f.tx * pl.dir, f.tz * pl.dir) + Math.PI; }
-  // budget: the nearest N within 48 u are attached, the rest detached (released rigs keep pooling in characters.js)
-  const ranked = S.people.map(pp => { const x = pp.place.walk ? pp.wx : pp.place.x !== undefined ? pp.place.x : L.sp(pp.place.t, pp.place.k)[0], z = pp.place.walk ? pp.wz : pp.place.x !== undefined ? pp.place.z : L.sp(pp.place.t, pp.place.k)[1]; return { pp, d: Math.hypot(x - cam.x, z - cam.z) }; }).sort((a, b) => a.d - b.d);
-  ranked.forEach((r, i) => { const pp = r.pp, want = !live && i < budget && r.d < 48;
-    if (want && !pp.obj) { try { pp.obj = ctx.characters.spawn(pp.kind, pp.opts); pp.obj.name = 'si-person'; S.root.add(pp.obj); if (pp.place.walk && pp.obj.userData.setPose) { pp.obj.userData.setPose('Walk_Loop'); pp.obj.userData.setSpeed(pp.place.v); } } catch (e) { pp.obj = null; } placePerson(pp); }
-    else if (!want && pp.obj) { const o = pp.obj; pp.obj = null; try { ctx.characters.release ? ctx.characters.release(o) : o.parent && o.parent.remove(o); } catch (e) { if (o.parent) o.parent.remove(o); } }
-    if (pp.obj && pp.place.walk) { pp.obj.position.set(pp.wx, pp.place.y, pp.wz); pp.obj.rotation.y = pp.wyaw; } });
-}
-
 /* ------------------------------------------------------------------ turnstiles */
 function tripodUpdate(dt, ctx) {
   const tr = S.tripods; if (!tr) return; const p = ctx.refs.player.position; let dirty = false; const m = new T.Matrix4();
@@ -579,38 +673,41 @@ export default {
     T = ctx.THREE; C = ctx; A = ctx.assets;
     try { makeMats(); await Promise.race([Promise.all(Object.values(S.mats).map(m => m.userData && m.userData.ready).filter(Boolean)), new Promise(r => setTimeout(r, 10000))]);
       if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 3000))]);
-      build(ctx); buildPeople(ctx); applyTod(); }
+      S.ctx = ctx; build(ctx); barStools(S.root).catch(e => console.warn('[stadium-interior] stools', e)); PPL.build(ctx, S.root, { kiosks: S.kioskSpots || [] }); applyTod(); }
     catch (e) { console.warn('[stadium-interior] build failed', e); }
   },
   update(dt, t, ctx) {
     if (!S.built) return; S.t = t;
-    try { liftUpdate(dt, ctx); } catch (e) { console.warn('[stadium-interior] lift', e); S.lift = null; }
-    tripodUpdate(dt, ctx); peopleUpdate(dt, ctx);
+    if (S.lifts) for (const c of S.lifts) { CL = c; try { liftUpdate(dt, ctx); } catch (e) { console.warn('[stadium-interior] lift', e); c.li = null; } }
+    escUpdate(dt); tripodUpdate(dt, ctx); PPL.update(dt, ctx, !!(ctx.refs && ctx.refs.ball && ctx.refs.ball.visible), S.root.visible);
+    if (S.landG) S.landG.forEach((g, i) => g.visible = i < (L.STATE.upper | 0));
     // the interior is only drawn while the camera is near the bowl (it is inside the glass)
     const c = ctx.camera.position, k = L.kOf(c.x, c.z); S.root.visible = !(ctx.interiors && ctx.interiors.active) && k < 1.9;
   },
   onEvent(type, data, ctx) {
-    const LF = L.LIFT, li = S.lift; if (!li) return;
-    if (type === 'interiorExit' && S.pendingRoom && data && data.id === S.pendingRoom) { S.pendingRoom = null; LF.y = 0; LF.target = 0; li.queue = 0; li.state = 'open'; li.timer = 0; LF.doorOpen = 1; const p = ctx.refs.player.position; if (inCar(Object.assign(p.clone(), { y: 0 }))) p.y = 0; }
-    if (type === 'kickoff') { const p = ctx.refs.player.position, carry = inCar(p); if (li.state === 'moving' || LF.y > L.MEZZ + .01) { const fl = LF.y > L.MEZZ / 2 && LF.y <= L.MEZZ + .01 ? 1 : 0; LF.y = LF.floors[fl].y; li.queue = fl; li.state = 'open'; LF.doorOpen = 1; li.timer = 0; if (carry) p.y = LF.y; } li.enterRoom = null; }
+    if (!S.lifts) return;
+    if (type === 'interiorExit' && S.pendingRoom && data && data.id === S.pendingRoom) { CL = S.pendingLift || S.lifts[0]; const LF = CL.LF, li = CL.li; S.pendingRoom = null; S.pendingLift = null; if (li) { LF.y = 0; LF.target = 0; li.queue = 0; li.state = 'open'; li.timer = 0; LF.doorOpen = 1; }
+      const p = ctx.refs.player.position; p.set(LF.cx, 0, LF.cz); }
+    if (type === 'kickoff') for (const c of S.lifts) { CL = c; const LF = c.LF, li = c.li; if (!li) continue; const p = ctx.refs.player.position, carry = inCar(p); if (li.state === 'moving' || LF.y > L.MEZZ + .01) { const fl = LF.y > L.MEZZ / 2 && LF.y <= L.MEZZ + .01 ? 1 : 0; LF.y = LF.floors[fl].y; li.queue = fl; li.state = 'open'; LF.doorOpen = 1; li.timer = 0; if (carry) p.y = LF.y; } li.enterRoom = null; }
   },
-  setQuality(tier) { S.tier = tier; },
+  setQuality(tier) { S.tier = tier; PPL.setTier(tier); },
   setTimeOfDay(tod) { S.night = NIGHT[tod] ?? 0; applyTod(); },
   /* --- API for main.js (on-foot interaction) --- */
   prompt(p) {
-    if (!S.lift) return ''; const LF = L.LIFT, li = S.lift;
-    if (inCar(p)) { if (li.state === 'moving') return `<kbd>…</kbd>${LF.floors[li.queue].label}`; return LF.floors.map((f, i) => `<kbd>${i + 1}</kbd>${f.label}`).join(' &nbsp;'); }
-    const f = atLanding(p); if (f) return Math.abs(LF.y - f.y) < .01 && LF.doorOpen > .5 ? '' : '<kbd>E</kbd>Call the lift';
+    const c = carOf(p); if (c && c.li) { const LF = c.LF, li = c.li; if (li.state === 'moving') return `<kbd>…</kbd>${LF.floors[li.queue].label}`; return LF.floors.map((f, i) => f.tier && f.tier > (L.STATE.upper | 0) ? '' : `<kbd>${i + 1}</kbd>${f.label}`).filter(Boolean).join(' &nbsp;'); }
+    const h = landingOf(p); if (h && h[0].li) { const LF = h[0].LF; return Math.abs(LF.y - h[1].y) < .01 && LF.doorOpen > .5 ? '' : '<kbd>E</kbd>Call the lift'; }
     return '';
   },
   interact(p) {
-    if (!S.lift) return false; const LF = L.LIFT;
-    if (inCar(p)) { const cur = LF.floors.findIndex(f => Math.abs(f.y - LF.y) < .02); sendTo(((cur < 0 ? 0 : cur) + 1) % LF.floors.length); return true; }
-    const f = atLanding(p); if (f) { sendTo(LF.floors.indexOf(f)); return true; }
+    const c = carOf(p); if (c && c.li) { const LF = c.LF; const cur = LF.floors.findIndex(f => Math.abs(f.y - LF.y) < .02); let nx = cur < 0 ? 0 : cur; for (let j = 0; j < LF.floors.length; j++) { nx = (nx + 1) % LF.floors.length; if (sendTo(nx)) break; } return true; }
+    const h = landingOf(p); if (h && h[0].li) { CL = h[0]; sendTo(h[0].LF.floors.indexOf(h[1])); return true; }
     return false;
   },
-  select(i, p) { if (!S.lift || !inCar(p)) return false; return sendTo(i); },
-  inCar: p => !!S.lift && inCar(p),
-  get state() { return S.lift ? { y: L.LIFT.y, door: L.LIFT.doorOpen, state: S.lift.state, queue: S.lift.queue } : null; },
-  stats() { let tris = 0, calls = 0; S.root && S.root.traverse(o => { if (o.isMesh) { calls++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); } }); return { calls, tris: Math.round(tris), lights: S.lights.length, people: S.people.filter(p => p.obj).length, solids: L.solidCount(), ringSolids: L.ringSolidCount() }; },
+  select(i, p) { const c = carOf(p); if (!c || !c.li) return false; return sendTo(i); },
+  inCar: p => !!carOf(p),
+  carLift: p => { const c = carOf(p); return c ? c.LF : null; },
+  get state() { const p = S.ctx && S.ctx.refs.player.position, c = (p && carOf(p)) || (S.lifts && S.lifts[0]); return c && c.li ? { y: c.LF.y, door: c.LF.doorOpen, state: c.li.state, queue: c.li.queue, id: c.LF.id || 'south' } : null; },
+  lifts: () => (S.lifts || []).map(c => ({ id: c.LF.id || 'south', y: c.LF.y, state: c.li && c.li.state })),
+  people: PPL,
+  stats() { let tris = 0, calls = 0; S.root && S.root.traverse(o => { if (o.isMesh) { calls++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); } }); return { calls, tris: Math.round(tris), lights: S.lights.length, people: PPL.stats(), solids: L.solidCount(), ringSolids: L.ringSolidCount() }; },
 };

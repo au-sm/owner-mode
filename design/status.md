@@ -15,6 +15,15 @@
 
 ## Changelog
 
+### 2026-12-16 Build 3: internal stadium (stadium agent)
+- Upper tiers 1-3 are walkable: rows, aisles with half steps, one jump = one row, sit in any built seat, and lift landings T1-T3. Map entries added for Owner's office, Elevator (nearest) and Escalators.
+- Added 3 outer glass lifts with bridges (4 in total) and 4 escalator pairs with animated steps. The owner and NPCs both ride them. Lit balustrades and wayfinding signs are in place.
+- Living crowd (src/stadium-people.js). Fans stroll, queue and buy, use the restrooms, use the stairs and escalators, and go to their seats. Staff serve. Seated fans react. Everyone looks at the owner, gives way, stumbles when bumped and dodges the cart. Positions are on a real-dt clock and animation is synced to speed.
+- Rooms: walk-in restrooms, procedural 3D food, cups, fan-bar stools (credited GLB, instanced), polished concrete and precast wall panels.
+- Fixes: menu price spacing, a wide lift-car camera, the gate name sign readable at golden hour, the stairs-stuck hotfix ffd89f8 ported with footFree and stair balustrades, the unstuck hop no longer drops more than one step, and landing rails 0.16 m deep.
+- No assets were downloaded. The requested list is in design/environment-notes.md.
+- Shots: shots/build3/{before,after}/ and shots/build3/compare_sheet.jpg.
+
 ### 2026-12-16 Walk-in stadium (stadium agent)
 - New src/stadium-layout.js (shared bowl math + air-column walk model) and src/stadium-interior.js (module 'stadium-interior': 3 gates with turnstiles, ground + upper concourse, 6 kiosks with priced menus, 4 restrooms, 2 stair flights, 4-stop glass lift linked to owner-office/suites, wayfinding, staff/fans).
 - world.js: lower bowl rebuilt with rows/risers, aisles with half steps + handrails, front/mid vomitories and tunnels, facade gate openings. main.js: per-foot height physics (step 0.45 m, jump onto rows), lift keys 1-4, stand seats in SIT, crowd hidden in aisles. cameras.js: air-column occlusion + shorter boom under ceilings.

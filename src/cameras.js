@@ -148,6 +148,10 @@ function followPose(c, dt) {
   if (F.snap) { F.pos.set(pos); F.look.set(look); F.fov.set(fov); F.snap = false; }
   F.pos.step(pos, .12, dt); F.look.step(look, .08, dt); F.fov.step(fov, .35, dt);
   // collision: pull the boom in toward the pivot instantly, let it out on a slower spring
+  // WALK-IN STADIUM: inside the lift car use a wide fixed corner camera (the 2 m car is too small for the boom)
+  const SM = R.stadium && R.stadium.mod; const CLF = !drv && SM && SM.carLift ? SM.carLift(p) : null; if (CLF) { const LF = CLF, cy = LF.y;
+    const cp = new V3(LF.cx - LF.ux * .78 + LF.vx * .78, cy + 2.05, LF.cz - LF.uz * .78 + LF.vz * .78), lk = new V3(LF.cx + LF.ux * 1.4 - LF.vx * .3, cy + 1.05, LF.cz + LF.uz * 1.4 - LF.vz * .3);
+    F.pos.set(cp); F.look.set(lk); F.coll.set(1); return { pos: cp, look: lk, fov: mm2fov(16) }; }
   const pivot = new V3(p.x, p.y + (drv ? 2.2 : 2.0), p.z), out = F.pos.x.clone();
   const f = segHit(pivot, out, .4);
   if (f < F.coll.x) F.coll.set(f); else F.coll.step(f, .45, dt);

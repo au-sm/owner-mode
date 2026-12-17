@@ -31,8 +31,17 @@ The bowl is no longer a solid ring. The owner can walk in through three gates, c
 
 ### Requested assets (not downloaded; the rule says request only)
 The launching agent said asset approval had been given and asked me to fetch CC0 props from Poly Haven/ambientCG. I did not download anything, because the shared rules allow only assets already listed in `assets/CREDITS.md`. Requested:
-- CC0 scanned food props (hot dog, burger, pizza slice, cups, popcorn bucket) for the kiosk displays. Painted canvases are used now.
+- CC0 scanned food props (hot dog, burger, pizza slice, cups, popcorn bucket) for the kiosk displays. Build 3 replaced the painted cards with procedural 3D food (`food3D`), but scans would read better up close.
 - CC0 turnstile / ticket barrier model, plus a stainless commercial fridge and coffee machine.
-- CC0 bar stools and high tables for the fan bar. The existing `bar_chair_round_01` GLB is not used yet.
+- CC0 high bar tables for the fan bar. Build 3 now instances the credited `bar_chair_round_01` GLB as stools (36, one draw).
 - A tiled restroom/kitchen PBR set (white subway tile with grout normal map). It is generated procedurally now.
 - A polished concrete floor PBR with low normal detail (Concrete034 is used with normalScale 0.25).
+
+## Build 3: internal stadium (2026-12-16)
+- Upper tiers 1-3 are walkable: rows (one jump = one row, JUMP_V 6.35), aisles with half steps, lift landings (south lift, floors T1-T3), sit in any built seat.
+- Lifts: the south lift plus 3 outer glass lifts (`LIFTS`, `makeOuterLift`) with bridges to the upper concourse. The lift-car camera is a fixed wide corner view.
+- Escalators: 4 up/down pairs (`ESCS`), with animated steps (InstancedMesh `si-esc-steps`), carry physics for the owner (`escalatorAt`, in main.js) and for NPCs.
+- Crowd: `src/stadium-people.js`. Simulated agents are 12/18/28/36 by tier; rigs only near the camera (4/8/14/20). Tasks are stroll, queue+buy, restroom, seat via vomitory, stairs, and escalators. Staff serve at kiosks. Seated fans react to the owner. Agents react to the owner (look, linger, give way, bump, dodge the cart). Far agents tick every 3rd frame on low/medium. All are hidden in live matches.
+- Rooms: walk-in restrooms (subway tile, 3 basins, 3 stalls), procedural food in the display cases, counter cups, fan-bar stools, polished concrete floor and precast wall panels with joints.
+- Fixes: the menu price column, the mirrored basis, the gate name sign (raised above the canopy sight line with a dark backing so golden-hour glare cannot wash it out), and landing rails 0.16 m deep (running no longer tunnels).
+- Stairs: the coordinator hotfix ffd89f8 was ported (step-up snap, ledge guard, slide, unstuck hop). Added `footFree` (body test at the step-up height) and stair balustrade strips in `columns`.

@@ -649,26 +649,34 @@ function buildStadium(add) {
   // upper tiers (visibility mirrors refs.upper[i].visible, which the game drives from S.seatLvl)
   for (let L = 1; L <= 3; L++) {
     const kL = .55 + .15 * L, top = [12, 15.2, 18.4][L - 1], kf = kL - .075, kb = kL + .075;
-    const ub = new Batch(), us = new Batch(), ul = new Batch();
+    const ub = new Batch(), us = new Batch(), ul = new Batch(), un = new Batch();
     // the board side behind the scoreboard keeps tier 3 open
     const ranges = L === 3 ? [[tA, Math.PI * 1.5 - .3], [Math.PI * 1.5 + .3, tB]] : [[tA, tB]];
     for (const [r0, r1] of ranges) {
       const nn = Math.max(8, Math.round(N * (r1 - r0) / (tB - tA)));
       const uf = top - 1.2 - 1.6;
       if (L === 1) { profile(ub, r0, r1, nn, [[kf, uf], [kf, top - 1.2 + 1.05], [kf + .012, top - 1.2 + 1.05], [kf + .012, top - 1.2]], {}); sweep(ul, r0, r1, nn, kf - .004, uf + .2, kf - .004, uf + 1.45, { u: 70 }); }
+      const UT = SL.UTIERS[L - 1], AIS = UT.aisles.filter(a => a[0] >= r0 && a[1] <= r1), FREE = subR([[r0, r1]], AIS);
       for (let r = 0; r < 4; r++) {
         const kc = kL + (r - 1.5) * .0375, y = top + (r - 1.5) * .8, k0 = kc - .01875, k1 = kc + .01875;
-        sweep(ub, r0, r1, nn, k0, y, k1, y, {}); sweep(ub, r0, r1, nn, k1, y, k1, r < 3 ? y + .8 : y + 1.1, { col: 0xd5d0c6 });
-        seatRow(us, r0, r1, nn, k1, y, seats, L);
+        sweep(ub, r0, r1, nn, k0, y, k1, y, {});
+        for (const fr of FREE) sweep(ub, fr[0], fr[1], Math.max(2, Math.round(nn * (fr[1] - fr[0]) / (r1 - r0))), k1, y, k1, r < 3 ? y + .8 : y + 1.1, { col: 0xd5d0c6 });
+        // aisle half steps (two .4 m steps per row) with yellow nosings
+        for (const a of AIS) { sweep(ub, a[0], a[1], 2, kc, y, kc, y + .4, { col: 0xd5d0c6 }); sweep(ub, a[0], a[1], 2, kc, y + .4, k1, y + .4, {}); sweep(ub, a[0], a[1], 2, k1, y + .4, k1, r < 3 ? y + .8 : y + 1.1, { col: 0xd5d0c6 });
+          { const PB = un; sweep(PB, a[0], a[1], 2, kc - .002, y + .402, kc + .003, y + .402, { col: 0xf2c230 }); sweep(PB, a[0], a[1], 2, k0 - .002, y + .002, k0 + .003, y + .002, { col: 0xf2c230 }); } }
+        seatRowR(us, FREE, k1, y, seats, L);
       }
       sweep(ub, r0, r1, nn, kb, top + 1.2 + 1.1, kb + .03, top + 1.2 + 1.1, {});
       sweep(ub, r0, r1, nn, kb + .03, top + 1.2 + 1.1, kb + .03, uf + 3.2, {});
       sweep(ub, r0, r1, nn, kb + .03, uf + 3.2, kf, uf, { col: 0xcfcac0 });
       const cp = [[kf, uf], [kf, top - .15], [kb + .03, top + 2.3], [kb + .03, uf + 3.2]];
-      endCap(ub, r0, cp); endCap(ub, r1, cp);
+      endCap(ub, r0, cp);
+      if (r1 === tB) { const k3 = kb - .0375, sl = k => (top - .15) + (k - kf) / (kb + .03 - kf) * 2.45;   // TB end open on row 4 for the lift landing
+        endCap(ub, r1, [[kf, uf], [kb + .03, uf + 3.2], [kb + .03, top + 1.2], [k3, top + 1.2], [k3, sl(k3)], [kf, top - .15]]); }
+      else endCap(ub, r1, cp);
     }
     const g = new T.Group(); g.name = 'world-upper-' + L; g.userData.part = 'world';
-    [ub.mesh(M.concrete, { name: 'upper-' + L }), us.mesh(M.seat, { name: 'upper-seats-' + L }), ul.mesh(S.ledMat, { cast: false, name: 'upper-led' })].forEach(m => m && g.add(m));
+    [ub.mesh(M.concrete, { name: 'upper-' + L }), us.mesh(M.seat, { name: 'upper-seats-' + L }), ul.mesh(S.ledMat, { cast: false, name: 'upper-led' }), un.mesh(M.nosing || M.concrete, { cast: false, name: 'upper-nosing-' + L })].forEach(m => m && g.add(m));
     add(g); S.upper.push(g);
   }
   S.seats = new Float32Array(seats);
@@ -687,12 +695,13 @@ function buildStadium(add) {
   RG.add(RT.mesh(M.etfe, { name: 'roof-etfe' })); RG.add(RU.mesh(M.white, { name: 'roof-under' })); RG.add(RS.mesh(M.steel, { name: 'roof-steel' }));
   // facade: concourse glass + twisted steel fins (group scaled to the roof height)
   const FG = new T.Group(); FG.name = 'world-facade'; FG.userData.part = 'world'; S.facG = FG; add(FG);
-  const GB = new Batch(); for (const r of subR([[tA, tB]], SL.GATE_R)) sweep(GB, r[0], r[1], segN(r, N), 1.12, 23.8, 1.12, 0, { u: 30, v0: 1, v1: 0 });
+  const GB = new Batch(); for (const r of subR([[tA, tB]], [...SL.GATE_R, ...SL.XBRIDGE_R])) sweep(GB, r[0], r[1], segN(r, N), 1.12, 23.8, 1.12, 0, { u: 30, v0: 1, v1: 0 });
+  for (const r of SL.XBRIDGE_R) { const yb = SL.MEZZ + 2.55; sweep(GB, r[0], r[1], 4, 1.12, 23.8, 1.12, yb, { u: 30, v0: 1, v1: yb / 23.8 }); sweep(GB, r[0], r[1], 4, 1.12, SL.MEZZ - .3, 1.12, 0, { u: 30, v0: (SL.MEZZ - .3) / 23.8, v1: 0 }); }   // lift bridge openings
   for (const r of SL.GATE_R) sweep(GB, r[0], r[1], 8, 1.12, 23.8, 1.12, SL.GATE_H + .35, { u: 30, v0: 1, v1: (SL.GATE_H + .35) / 23.8 }); sweep(GB, tB - Math.PI * 2, tA, 30, 1.12, 23.8, 1.12, 14, { u: 30, v0: 1, v1: .41 }); sweep(GB, tA, tB, N, 1.115, 9.9, 1.115, 23.8, { u: 30, v0: .41, v1: 1 });
   FG.add(GB.mesh(M.glass, { name: 'concourse-glass' }));
   const fins = []; { let arc = 0, prev = sp(0, 1.18); for (let i = 1; i <= 4000; i++) { const t = i / 4000 * Math.PI * 2, q = sp(t, 1.18); arc += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q; if (arc >= 2.1) { arc = 0; fins.push(t); } } }
   const fin = new T.BoxGeometry(.2, 1, 1.1); const FI = new T.InstancedMesh(fin, S.mats.fin, fins.length); const o = new T.Object3D();
-  fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18), gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01, gate = SL.inRanges(SL.tnorm(t), SL.GATE_R.map(r => [r[0] - .004, r[1] + .004])); const y0 = gap ? 14 : gate ? SL.GATE_H + .35 : 0;
+  fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18), gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01, gate = SL.inRanges(SL.tnorm(t), SL.GATE_R.map(r => [r[0] - .004, r[1] + .004])); if (SL.inRanges(SL.tnorm(t), SL.XBRIDGE_R.map(r => [r[0] - .004, r[1] + .004]))) { o.position.set(0, -50, 0); o.scale.set(1e-4, 1e-4, 1e-4); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); return; } const y0 = gap ? 14 : gate ? SL.GATE_H + .35 : 0;
     o.position.set(q[0], (y0 + 23.8) / 2, q[1]); o.rotation.set(0, Math.atan2(q2[0] - q[0], q2[1] - q[1]) + Math.PI / 2 + Math.sin(t * 9) * .45, 0); o.scale.set(1, 23.8 - y0, 1); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); });
   FI.castShadow = FI.receiveShadow = true; FI.name = 'world-fins'; FG.add(FI);
   // gateway bridge over the south entrance

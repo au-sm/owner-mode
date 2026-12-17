@@ -1,0 +1,36 @@
+--- a/src/main.js	2026-12-16 23:07:14
++++ b/src/main.js	2026-12-16 23:07:14
+@@ -334,6 +334,24 @@
+ $('#tE').onclick=interact;$('#tF').onclick=toggleCart;
+ 
+ // WALK-IN STADIUM: gravity, landing, smooth step-ups (stairs), falling off row edges, riding the lift car
++/* STAIR-SAFE MOVEMENT (hotfix 'stairs stuck'): full move, else wall-slide (axis parts, then +-35/70 deg),
++   plus a stuck escape: input held 1 s with < 5 cm progress -> hop to the nearest standable spot ahead (stairs, rails, corners) */
++const STK={t:0,x:0,z:0,y:0};
++function footFree(p,x,z,tol){if(blockedFoot(x,z,p.y,tol))return false;if(air)return true;   // also test the body at the height the feet will step to (stairs under a slab edge)
++ const f=SL.floorAt(x,z,p.y+tol);return !(f!==null&&f>p.y+.01&&blockedFoot(x,z,f,tol))}
++function footMove(p,mx,mz,dt,tol){
++ const dx=mx-p.x,dz=mz-p.z,d=Math.hypot(dx,dz);if(d<1e-6)return;
++ if(footFree(p,mx,mz,tol)){p.x=mx;p.z=mz}
++ else{let mv=false;if(footFree(p,mx,p.z,tol)){p.x=mx;mv=true}if(footFree(p,p.x,mz,tol)){p.z=mz;mv=true}
++  if(!mv)for(const a of [.6,-.6,1.2,-1.2]){const c=Math.cos(a),s=Math.sin(a),rx=(dx*c-dz*s)*.75,rz=(dx*s+dz*c)*.75;if(footFree(p,p.x+rx,p.z+rz,tol)){p.x+=rx;p.z+=rz;break}}}
++ if(Math.hypot(p.x-STK.x,p.z-STK.z)+Math.abs(p.y-STK.y)>.05){STK.t=0;STK.x=p.x;STK.z=p.z;STK.y=p.y;return}
++ const lim=blockedFoot(p.x,p.z,p.y,tol)?.2:1;               // embedded (e.g. after a step up): escape fast
++ if((STK.t+=dt)<lim||air)return;STK.t=0;unstick(p,dx/d,dz/d)}
++function unstick(p,fx,fz){let best=null,bs=1e9;
++ for(let r=.25;r<=1.5;r+=.25)for(let i=0;i<16;i++){const a=i/16*Math.PI*2,cx=Math.sin(a),cz=Math.cos(a),x=p.x+cx*r,z=p.z+cz*r;
++  const f=SL.standAt(x,z,p.y,SL.STEP+.1);if(f===null||blockedFoot(x,z,f,.05))continue;
++  const sc=r-(cx*fx+cz*fz)*1.2-(f-p.y)*.3;if(sc<bs){bs=sc;best=[x,f,z]}}
++ if(best){p.x=best[0];p.z=best[2];p.y=best[1];air=false;vy=0}STK.x=p.x;STK.z=p.z;STK.y=p.y}
+ function footVertical(dt){const p=player.position,SIM=MODS['stadium-interior'];
+  if(SIM&&!air&&SIM.inCar(p)&&SIM.state){p.y=SIM.state.y;return}
+  const fl=SL.floorAt(p.x,p.z,p.y+(air?.02:SL.STEP));
+@@ -599,7 +617,7 @@
+  const ob=driving?veh:player,rad=driving?1.8:.6,mx=ob.position.x-Math.sin(mvYaw)*spd*dt,mz=ob.position.z-Math.cos(mvYaw)*spd*dt;
+  const foot=!driving&&!interiors.active; // WALK-IN STADIUM: on foot in the district/bowl -> 3D walkable model
+  if(foot&&!interiors.busy()&&!SIT.on){const p=player.position,tol=air?.04:SL.STEP;
+-  if(spd){if(!blockedFoot(mx,p.z,p.y,tol))p.x=mx;if(!blockedFoot(p.x,mz,p.y,tol))p.z=mz}
++  if(spd)footMove(p,mx,mz,dt,tol);else STK.t=0;
+   footVertical(dt)}
+  else{const blk=interiors.active?interiors.blocked:blocked; // ENGINE: interior rooms use their own walkable bounds
+  if(!blk(mx,ob.position.z,rad))ob.position.x=mx;else if(driving)spd*=-.3;

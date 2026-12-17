@@ -137,7 +137,7 @@ function drawBoard(L){const Z=L||S.last;const g=sbC.getContext('2d');g.fillStyle
  if(Z){g.fillText(S.name.slice(0,16),130,62);g.fillText(Z.opp.slice(0,16),382,62);g.font='400 92px Anton, Impact, sans-serif';g.fillStyle='#ffc857';g.fillText(`${Z.gf} – ${Z.ga}`,256,160);g.font='600 20px Barlow, sans-serif';g.fillStyle='#ccd';g.fillText(num(Z.att)+' fans',256,186)}
  else{g.font='400 54px Anton, Impact, sans-serif';g.fillText('WELCOME',256,92);g.font='700 28px Barlow, sans-serif';g.fillStyle='#ffc857';g.fillText(S.name.slice(0,26),256,140)}
  sbT.needsUpdate=true}
-function refreshStadium(){if(typeof drawAds=='function')drawAds();upper.forEach((u,i)=>u.visible=S.seatLvl>i);roof.position.y=S.seatLvl*3.3;roofPanels.forEach(p=>p.position.y=26+S.seatLvl*3.3);setCrowd(S.last?S.last.att/S.last.cap:0);drawBoard()}
+function refreshStadium(){SL.STATE.upper=S.seatLvl;if(typeof drawAds=='function')drawAds();upper.forEach((u,i)=>u.visible=S.seatLvl>i);roof.position.y=S.seatLvl*3.3;roofPanels.forEach(p=>p.position.y=26+S.seatLvl*3.3);setCrowd(S.last?S.last.att/S.last.cap:0);drawBoard()}
 
 // district buildings
 const glass=winTex('#5a7fa0','#ffe3a6'),warm=winTex('#e2b98d','#fff0c0'),shop=winTex('#ff7b6b','#fff4c8');
@@ -286,7 +286,7 @@ function blockedFoot(x,z,y,tol){if(Math.abs(x)>145||Math.abs(z)>145)return true;
  const inside=SL.kOf(x,z)<SL.KOUT;
  if(y<6)for(const c of colliders){if(inside&&TOWER_C.includes(c))continue;if(Math.abs(x-c.x)<c.hw+SL.RAD&&Math.abs(z-c.z)<c.hd+SL.RAD)return true}
  return SL.bodyBlocked(x,z,y,tol)}
-let STUCK=0;const JUMP_V=6.9,GRAV=20; // jump apex ~1.19 m: clears the .875 m pitch wall and the .525 m row risers (was 6.4 / ~1.02 m)
+let STUCK=0;const JUMP_V=6.35,GRAV=20; // jump apex ~1.01 m: clears the .875 m pitch wall and one .525 m row riser (two rows = 1.05 m, out of reach) (was 6.4 / ~1.02 m)
 const keys={};let camYaw=0,camPitch=0,mvYaw=0,vy=0,gy=0,air=false,mdrag=null;let yaw=0,spd=0,driving=false,veh=null,near=null,drone=true,fly=0,cine=0;
 function toggleCam(){drone=!drone;$('#bCam').textContent=drone?'Back to player (V)':'Drone view (V)'}
 const open=()=>document.querySelector('.modal.on');
@@ -300,12 +300,12 @@ function worldSeats(){if(SIT.world)return SIT.world;const L=[];
  let NB=0;for(let a=5;a<360;a+=15){const r=a*Math.PI/180,x=Math.cos(r)*92,z=Math.sin(r)*84;if(AREAS.some(q=>Math.hypot(q.x-x,q.z-z)<10)||Math.abs(x)<14&&z>0)continue;const yw=Math.atan2(x,z),nb=++NB,o=nb%2?.8:1.45;L.push({id:'bench-'+a,x:x-Math.cos(yw)*o,y:.58,z:z+Math.sin(yw)*o,yaw:yw+Math.PI,floor:0})}   // bench model origin is at one end; seat centre 1.45 u along it (0.8 on the benches world.js gives a bin at 2.2 u)
  const W=MODS.world,ws=W&&W.seats,st=(W&&W.seatStride)||5;
  // WALK-IN STADIUM: every lower-bowl seat is sittable (the owner can now reach all of them); grid-indexed for nearSeat
- if(ws&&ws.length){SIT.grid=new Map();for(let i=0;i<ws.length;i+=st){if(ws[i+4]>0)continue;const x=ws[i],y=ws[i+1],z=ws[i+2],q={id:'stand-'+(i/st),x,y,z,yaw:Math.atan2(x,z),floor:y-.45};L.push(q);
+ if(ws&&ws.length){SIT.grid=new Map();for(let i=0;i<ws.length;i+=st){const x=ws[i],y=ws[i+1],z=ws[i+2],q={id:'stand-'+(i/st),x,y,z,yaw:Math.atan2(x,z),floor:y-.45,tier:ws[i+4]};L.push(q);
   const kk=Math.floor(x/3)*4096+Math.floor(z/3);let a=SIT.grid.get(kk);if(!a)SIT.grid.set(kk,a=[]);a.push(q)}}
  if(W&&W.seats)SIT.world=L;return L}
 function seatsHere(){return interiors.active?(interiors.active.seats||[]):worldSeats()}
 function nearSeat(){if(SIT.on||driving||live)return null;let b=null,bd=2.1;let list=seatsHere();
- if(!interiors.active&&SIT.grid){const px=player.position.x,pz=player.position.z,gx=Math.floor(px/3),gz=Math.floor(pz/3);list=list.filter(q=>!/^stand/.test(q.id));for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){const g=SIT.grid.get((gx+a)*4096+gz+c);if(g)for(const q of g)if(Math.abs(q.floor-player.position.y)<.3)list.push(q)}}
+ if(!interiors.active&&SIT.grid){const px=player.position.x,pz=player.position.z,gx=Math.floor(px/3),gz=Math.floor(pz/3);list=list.filter(q=>!/^stand/.test(q.id));for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){const g=SIT.grid.get((gx+a)*4096+gz+c);if(g)for(const q of g)if(Math.abs(q.floor-player.position.y)<.3&&!(q.tier>S.seatLvl))list.push(q)}}
  for(const q of list){const d=Math.hypot(q.x-player.position.x,q.z-player.position.z);if(d<bd&&Math.abs((q.floor??0)-player.position.y)<1.6){bd=d;b=q}}return b}
 function sitDown(q){if(SIT.on||air)return;SIT.on=true;SIT.state='enter';SIT.seat=q;SIT.t=1.1;SIT.from=player.position.clone();SIT.room=interiors.active&&interiors.active.id;
  player.position.set(q.x,q.floor??player.position.y,q.z);yaw=mvYaw=q.yaw;spd=0;bus.emit('playerSit',{seat:q})}
@@ -323,7 +323,7 @@ function toggleCart(){if(open()||live||interiors.active||SIT.on)return;
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type==='text')return;const k=e.code;
  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)&&!open())e.preventDefault();
  if(k==='Escape'){closeAll();return}if(open()||live||cine>0)return;if(k==='KeyP')openPhone();keys[k]=true;
- if(k==='KeyV'&&!interiors.active)toggleCam();if(k==='KeyE')interact();if(k==='KeyF')toggleCart();if(k==='KeyM')openMap();if(k==='KeyN')playMatch();const SIM=MODS['stadium-interior'];if(/^Digit[1-4]$/.test(k)&&SIM&&!driving&&!interiors.active&&SIM.inCar(player.position))SIM.select(+k.slice(5)-1,player.position);
+ if(k==='KeyV'&&!interiors.active)toggleCam();if(k==='KeyE')interact();if(k==='KeyF')toggleCart();if(k==='KeyM')openMap();if(k==='KeyN')playMatch();const SIM=MODS['stadium-interior'];if(/^Digit[1-7]$/.test(k)&&SIM&&!driving&&!interiors.active&&SIM.inCar(player.position))SIM.select(+k.slice(5)-1,player.position);
  if(k==='Space'&&!driving&&!air&&!SIT.on&&!interiors.busy()&&!(SIM&&SIM.inCar(player.position)&&SIM.state&&SIM.state.state==='moving')){air=true;vy=interiors.active?6.4:JUMP_V;gy=player.position.y;bus.emit('playerJump',{})}});
 // CONTROLS: drag on the 3D view to turn the camera
 addEventListener('pointerdown',e=>{if(e.target.tagName==='CANVAS'&&!open()&&e.button===0)mdrag={x:e.clientX,y:e.clientY}});
@@ -334,6 +334,9 @@ document.querySelectorAll('#pad [data-key]').forEach(b=>{const k=b.dataset.key,o
 $('#tE').onclick=interact;$('#tF').onclick=toggleCart;
 
 // WALK-IN STADIUM: gravity, landing, smooth step-ups (stairs), falling off row edges, riding the lift car
+/* STAIR-SAFE MOVEMENT: body test also at the height the feet step to (stairs under a slab edge) */
+function footFree(p,x,z,tol){if(blockedFoot(x,z,p.y,tol))return false;if(air)return true;
+ const f=SL.floorAt(x,z,p.y+tol);return !(f!==null&&f>p.y+.01&&blockedFoot(x,z,f,tol))}
 function footVertical(dt){const p=player.position,SIM=MODS['stadium-interior'];
  if(SIM&&!air&&SIM.inCar(p)&&SIM.state){p.y=SIM.state.y;return}
  const fl=SL.floorAt(p.x,p.z,p.y+(air?.02:SL.STEP));
@@ -350,10 +353,12 @@ $('#pbody').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k||!cur.
 $('#pbody').addEventListener('change',e=>{if(e.target.dataset.k){renderPanel()}});
 $('#pbody').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;cur.act[b.dataset.a]();if($('#panel').classList.contains('on'))renderPanel();hud();save()});
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeAll);
-const MAP_ROOMS=[['owner-office',"Owner's office",'Go inside'],['locker-room','Locker room','Go inside'],['media-center','Media center','Go inside'],['suites','VIP suites','Go inside'],['lift','Elevator','Glass lift, south side']];
+const MAP_ROOMS=[['owner-office',"Owner's office",'Go inside'],['locker-room','Locker room','Go inside'],['media-center','Media center','Go inside'],['suites','VIP suites','Go inside'],['lift','Elevator','Nearest glass lift'],['esc','Escalators','Nearest escalator']];
 function openMap(){if(open())return;$('#mlist').innerHTML=MAP_ROOMS.map(r=>`<button class="act" data-room="${r[0]}">${r[1]}<small>${r[2]}</small></button>`).join('')+AREAS.map((a,i)=>`<button class="act" data-go="${i}">${a.name}<small>${a.cat}</small></button>`).join('');$('#map').classList.add('on')}
-$('#mlist').addEventListener('click',e=>{const rb=e.target.closest('[data-room]');if(rb){const id=rb.dataset.room;interiors.exitNow();if(driving)toggleCart();driving=false;player.visible=true;closeAll();
-  if(id==='lift'){const L=SL.LIFT,d=L.hu+1.6;player.position.set(L.cx+L.ux*d,0,L.cz+L.uz*d);yaw=mvYaw=camYaw=Math.atan2(L.ux,L.uz)}else interiors.enter(id);return}
+$('#mlist').addEventListener('click',e=>{const rb=e.target.closest('[data-room]');if(rb){const id=rb.dataset.room;interiors.exitNow();if(driving)toggleCart();driving=false;player.visible=true;closeAll();const pp=player.position;
+  if(id==='lift'){const L=SL.LIFTS.slice().sort((a,b)=>Math.hypot(a.cx-pp.x,a.cz-pp.z)-Math.hypot(b.cx-pp.x,b.cz-pp.z))[0],d=L.hu+1.6;player.position.set(L.cx+L.ux*d,0,L.cz+L.uz*d);air=false;vy=0;yaw=mvYaw=camYaw=Math.atan2(L.ux,L.uz)}
+  else if(id==='esc'){const E=SL.ESCS.map(e=>{const q=SL.sp(SL.tAtArc(e.sb-e.dir*1.6,e.k),SL.ESC_LANES[0][0]+.024),q2=SL.sp(SL.tAtArc(e.sb+e.dir*2,e.k),SL.ESC_LANES[0][0]+.024);return {q,q2,d:Math.hypot(q[0]-pp.x,q[1]-pp.z)}}).sort((a,b)=>a.d-b.d)[0];player.position.set(E.q[0],0,E.q[1]);air=false;vy=0;yaw=mvYaw=camYaw=Math.atan2(-(E.q2[0]-E.q[0]),-(E.q2[1]-E.q[1]))}
+  else interiors.enter(id);return}
  const b=e.target.closest('[data-go]');if(!b)return;const a=AREAS[+b.dataset.go];interiors.exitNow();if(driving)toggleCart();driving=false;player.visible=true;player.position.set(a.x,0,a.z);closeAll();openArea(a)});
 $('#bMap').onclick=openMap;$('#bPhone').onclick=openPhone;$('#skip').onclick=skipLive;$('#bSnd').onclick=()=>{muted=!muted;if(!muted)initAudio();if(master)master.gain.value=muted?0:1;bus.emit('sound',{on:!muted});$('#bSnd').firstChild.textContent=muted?'Sound: off':'Sound: on'};$('#bCam').onclick=()=>toggleCam();$('#mini').onclick=openMap;$('#bPlay').onclick=()=>{if(!open())playMatch()};
 
@@ -603,14 +608,15 @@ let busy=!!open()||!!live||cine>0||interiors.busy(),f=busy?0:((keys.KeyW||keys.A
  const foot=!driving&&!interiors.active; // WALK-IN STADIUM: on foot in the district/bowl -> 3D walkable model
  if(foot&&!interiors.busy()&&!SIT.on){const p=player.position,tol=air?.04:SL.STEP;
   if(spd){const ox=p.x,oz=p.z,ledge=(x,z)=>{if(air)return false;const f=SL.floorAt(x,z,p.y+SL.STEP);return f!==null&&f<p.y-1.0}; // handrails: no walking off a drop > 1 m (jump to drop)
-   if(!blockedFoot(mx,p.z,p.y,tol)&&!ledge(mx,p.z))p.x=mx;if(!blockedFoot(p.x,mz,p.y,tol)&&!ledge(p.x,mz))p.z=mz;
+   if(footFree(p,mx,p.z,tol)&&!ledge(mx,p.z))p.x=mx;if(footFree(p,p.x,mz,tol)&&!ledge(p.x,mz))p.z=mz;
    if(Math.hypot(p.x-ox,p.z-oz)<spd*dt*.3){const st=spd*dt; // wall/rail slide: try turning the step up to 80 deg either way
-    for(const k of [.35,-.35,.7,-.7,1.05,-1.05,1.4,-1.4]){const a=mvYaw+k,x=ox-Math.sin(a)*st*Math.cos(k),z=oz-Math.cos(a)*st*Math.cos(k);if(!blockedFoot(x,z,p.y,tol)&&!ledge(x,z)){p.x=x;p.z=z;break}}}
+    for(const k of [.35,-.35,.7,-.7,1.05,-1.05,1.4,-1.4]){const a=mvYaw+k,x=ox-Math.sin(a)*st*Math.cos(k),z=oz-Math.cos(a)*st*Math.cos(k);if(footFree(p,x,z,tol)&&!ledge(x,z)){p.x=x;p.z=z;break}}}
    // UNSTUCK: input held but not moving for .6 s -> hop to the nearest free floor spot, preferring the way you are pushing
    if(!air&&Math.hypot(p.x-ox,p.z-oz)<spd*dt*.15){STUCK+=dt;if(STUCK>.6){STUCK=0;let best=null,bs=1e9;
     for(const r of [.5,.9,1.4,2])for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=p.x-Math.sin(a)*r,z=p.z-Math.cos(a)*r,fl=SL.floorAt(x,z,p.y+SL.STEP);
-     if(fl===null||fl>p.y+SL.STEP||fl<p.y-1.2||blockedFoot(x,z,fl,SL.STEP))continue;let da=Math.abs(Math.atan2(Math.sin(a-mvYaw),Math.cos(a-mvYaw)));const sc=da*2+r-(fl-p.y);if(sc<bs){bs=sc;best=[x,fl,z]}}
+     if(fl===null||fl>p.y+SL.STEP||fl<p.y-SL.STEP||blockedFoot(x,z,fl,SL.STEP))continue;let da=Math.abs(Math.atan2(Math.sin(a-mvYaw),Math.cos(a-mvYaw)));const sc=da*2+r-(fl-p.y);if(sc<bs){bs=sc;best=[x,fl,z]}}
     if(best)p.set(best[0],best[1],best[2])}}else STUCK=0}else STUCK=0;
+  { const c=!air&&SL.escalatorAt(p.x,p.z,p.y); if(c){const nx=p.x+c[0]*dt,nz=p.z+c[1]*dt;if(!blockedFoot(nx,nz,p.y,SL.STEP)){p.x=nx;p.z=nz}} }   // escalator carry
   footVertical(dt)}
  else{const blk=interiors.active?interiors.blocked:blocked; // ENGINE: interior rooms use their own walkable bounds
  if(!blk(mx,ob.position.z,rad))ob.position.x=mx;else if(driving)spd*=-.3;
@@ -641,7 +647,7 @@ const reducedMotion=reduce;
 const refs={THREE,scene,camera:cam,renderer:R,sun,hemi,ground,plaza,asphalt,lot,crowd,crowdAll,roof,roofPanels,upper,sb,player,cart,traffic,fans,squads,allP,ball,spots,ledM,lampM,WINM,steel,white,seatT,seatL,markers,flags,beacon,arrow,PEOPLE,
  colliders:Object.freeze(colliders.slice()),areas:Object.freeze(AREAS.map(a=>({id:a.id,name:a.name,cat:a.cat,x:a.x,z:a.z}))),
  parts:name=>{const o=[];scene.traverse(x=>{if(x.userData.part===name)o.push(x)});return o},
- stadium:{RX0,RZ0,NP,superellipse:sp,inGap,layout:SL},audioCtx:()=>AC,audioMaster:()=>master,
+ stadium:{RX0,RZ0,NP,superellipse:sp,inGap,layout:SL,get mod(){return MODS['stadium-interior']}},worldSeatsFn:()=>worldSeats(),audioCtx:()=>AC,audioMaster:()=>master,
  audioLegacy:{get crowdG(){return crowdG},get engG(){return engG}}}; // INTEGRATE: audio.js replaces the legacy crowd/engine noise layers (design/audio-notes.md hook 1)
 const freezeDeep=o=>{if(o&&typeof o==='object'){Object.freeze(o);Object.values(o).forEach(freezeDeep)}return o};
 const state=()=>S?freezeDeep(structuredClone(S)):null;
@@ -685,7 +691,7 @@ installCapture({engine,bus,cam,camLook,scene,player,tick,resetClock:n=>{last=n},
  actions:{playMatch:()=>playMatch(),skipLive,setNight,tod:n=>engine.setTimeOfDay(n),startGame:()=>start(S||fresh()),closeAll,
   enterInterior:id=>{if(interiors.active&&interiors.active.id===id)return;interiors.exitNow();return interiors.enter(id)},exitInterior:()=>interiors.exitNow(),teleport:(x,z,ry)=>{interiors.exitNow();if(driving)toggleCart();player.position.set(x,0,z);if(ry!==undefined)yaw=mvYaw=camYaw=ry},
   drone:on=>{if(!!on!==drone)toggleCam()},skipIntro:()=>{if(cine>0)cine=1e-4}},getState:()=>({live:!!live,drone,driving,interior:interiors.active&&interiors.active.id,S:state()}),modules:MODS});
-window.__game={stadium:{layout:SL,place(x,y,z,yw,pt){interiors.exitNow();if(driving)toggleCart();player.position.set(x,y,z);air=false;vy=0;if(yw!==undefined)yaw=mvYaw=camYaw=yw;if(pt!==undefined)camPitch=pt},get air(){return air},get yaw(){return camYaw},set yaw(v){yaw=mvYaw=camYaw=v},set pitch(v){camPitch=v},get mod(){return MODS['stadium-interior']}},sit:{get active(){return SIT.on},get state(){return SIT.state},get seat(){return SIT.seat},worldSeats,seats:seatsHere},engine,R,scene,cam,bus,refs,assets,interiors,THREE,get S(){return S},get live(){return live},playMatch,skipLive,setNight,openPanel,get modules(){return MODS}};
+window.__game={stadium:{layout:SL,tiers(n){S.seatLvl=n;refreshStadium()},place(x,y,z,yw,pt){interiors.exitNow();if(driving)toggleCart();player.position.set(x,y,z);air=false;vy=0;if(yw!==undefined)yaw=mvYaw=camYaw=yw;if(pt!==undefined)camPitch=pt},get air(){return air},get yaw(){return camYaw},set yaw(v){yaw=mvYaw=camYaw=v},set pitch(v){camPitch=v},get mod(){return MODS['stadium-interior']}},sit:{get active(){return SIT.on},get state(){return SIT.state},get seat(){return SIT.seat},worldSeats,seats:seatsHere},engine,R,scene,cam,bus,refs,assets,interiors,THREE,get S(){return S},get live(){return live},playMatch,skipLive,setNight,openPanel,get modules(){return MODS}};
 if(!S)S=fresh();$('#bCam').textContent='Back to player (V)';refreshStadium();hud();resize();requestAnimationFrame(frame);
 await prewarmNight();
 {const b=$('#bStart');b.disabled=false;delete b.dataset.err;b.innerHTML='Enter the district<small>New club, $12M in the bank</small>';window.__ready=true}
