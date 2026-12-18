@@ -282,7 +282,7 @@ export async function load(ctx) {
   const shaftTex = own(gradientTex('shaft'));
   const shaftM = own(new THREE.MeshBasicMaterial({ map: shaftTex, color: 0xcfdcff, transparent: true, opacity: HI ? .09 : .06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   for (const [x, ry] of [[-.9, .05], [.2, -.03], [1.1, .08]]) {
-    const s = mesh(new THREE.PlaneGeometry(2.2, 14), shaftM, x, 1.9, TZ1 + 6.5); s.rotation.set(-Math.PI / 2 + .16, 0, ry); s.castShadow = s.receiveShadow = false; s.userData.noAO = true; s.renderOrder = 2;
+    const s = mesh(new THREE.PlaneGeometry(2.2, 14), shaftM, x, 1.9, TZ1 + 6.5); s.rotation.set(-Math.PI / 2 + .16, 0, ry); s.castShadow = s.receiveShadow = false; s.userData.noAO = true; s.renderOrder = 2; s.visible = false; // user request 2026-12-18: no sunlight (tunnel light shafts off)
   }
   const glow = mesh(new THREE.PlaneGeometry(5, 4.4), own(new THREE.MeshBasicMaterial({ map: own(gradientTex('radial')), color: new THREE.Color().setRGB(1.1, 1.15, 1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), 0, 1.9, TZ1 - .4);
   glow.castShadow = glow.receiveShadow = false; glow.userData.noAO = true;

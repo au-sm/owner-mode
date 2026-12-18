@@ -1030,7 +1030,7 @@ async function build(ctx) {
 }
 
 /* ---------------- module ---------------- */
-const NIGHT = { day: 0, golden: .22, dusk: .8, night: 1 }, WET = { day: 0, golden: 0, dusk: .25, night: 1 };
+const NIGHT = { day: 0, golden: .22, dusk: .8, night: 1, nosun: 0 }, WET = { day: 0, golden: 0, dusk: .25, night: 1, nosun: 0 };
 function applyTod() {
   const n = S.night, M = S.mats; U.uNight.value = n; U.uWet.value = WET[S.tod] ?? 0;
   if (M.signs) M.signs.emissiveIntensity = .12 + n * .55;

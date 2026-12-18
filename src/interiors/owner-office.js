@@ -32,6 +32,7 @@ const TOD_LIGHT = {
   golden: { slots: .8, lamp: .7, pend: .8, trophy: 1, envWin: 2.2, envIn: .8, winCol: 0xffc08a, glassEnv: 1 },
   dusk: { slots: .9, lamp: 1, pend: .75, trophy: 1.1, envWin: .55, envIn: .9, winCol: 0x8c86c8, glassEnv: 1 },
   night: { slots: .8, lamp: 1, pend: .5, trophy: 1.2, envWin: .08, envIn: 1, winCol: 0x1a2440, glassEnv: 1 },
+  nosun: { slots: .6, lamp: .4, pend: .55, trophy: .85, envWin: 2.4, envIn: .75, winCol: 0xe6ebf0, glassEnv: 1 },   // no direct sun: neutral sky through the glass
 };
 
 let live = null, hooked = false, keyEvery = 3;      // the loaded room (one at a time) for engine listeners registered once

@@ -48,6 +48,10 @@ export const TOD = {
     fog: [0xD9BFA4, .0009], hemi: [0xC4C8CF, 0x6a5440, .14], bloomThreshold: 6, grade: { sat: 1.08, contrast: 1.06, lift: [0, 0, .004], gain: [1.045, 1, .935] } },
   dusk: { hdri: null, el: -3, fillEl: 6, az: 265, color: 0xFF8A5C, intensity: .35, env: .5, exposure: 1.2,
     fog: [0x4A4F7A, .0026], hemi: [0x8c88c8, 0x30283a, .2], bloomThreshold: 1.6, grade: { sat: 1.02, contrast: 1.05, lift: [.004, 0, .012], gain: [1, .98, 1.03] } },
+  // user request 2026-12-18: "remove all the sunlight". No direct sun at all (no sun light, no sun shadows, no glare):
+  // the scene is lit only by the sky (image light + hemisphere), and the sun's spot in the sky image is clamped flat.
+  nosun: { hdri: 'kloofendal_48d_partly_cloudy_puresky', el: 58, az: 200, color: 0xFFFFFF, intensity: 0, env: .9, exposure: 1.0, noSun: true, clampMax: 1.4,
+    fog: [0xCFD6DE, .0011], hemi: [0xe4ecf5, 0x6f6a5e, 1.1], bloomThreshold: 40, grade: { sat: 1.02, contrast: 1.03, lift: [0, 0, .004], gain: [1, 1, 1] } },
   night: { hdri: 'dikhololo_night', el: 35, az: 140, color: 0x9FB4FF, intensity: .18, env: .25, exposure: 1.35,
     fog: [0x10142A, .0016], hemi: [0x5a6a9a, 0x1a1a22, .06], bloomThreshold: 2.5, bloomMul: .667, grade: { sat: .98, contrast: 1.06, lift: [0, .002, .01], gain: [.98, 1, 1.04] } },
 };
@@ -222,14 +226,14 @@ class Engine {
     p.finally(() => { if (this.pending === p) this.pending = null; });
     return p;
   }
-  syncSunShadow() { const P = TOD[this.tod]; if (this.sun && P) this.sun.castShadow = P.el > 0 && !this.interior && !this.floodShadow; }
+  syncSunShadow() { const P = TOD[this.tod]; if (this.sun && P) this.sun.castShadow = P.el > 0 && !P.noSun && !this.interior && !this.floodShadow; }
   async _setTOD(name, opt = {}) {
     const P = TOD[name]; if (!P || !this.scene) return;
     this.tod = name; const token = ++this._todToken;
     const sc = this.scene, sun = this.sun;
     const key = sunDir(P.el, P.az);
     sun.position.copy(key).multiplyScalar(200); sun.color.setHex(P.color); sun.intensity = P.intensity;
-    sun.castShadow = P.el > 0 && !this.interior && !this.floodShadow; // floodShadow: High+ night match, the 2 shadowed floods replace the moon cascade (same shadow budget) // fix loop 2 (perf P1-1): no sun shadow pass inside any room
+    sun.castShadow = P.el > 0 && !P.noSun && !this.interior && !this.floodShadow; // floodShadow: High+ night match, the 2 shadowed floods replace the moon cascade (same shadow budget) // fix loop 2 (perf P1-1): no sun shadow pass inside any room
     if (P.fillEl !== undefined) { this.fill.position.copy(sunDir(P.fillEl, P.az)).multiplyScalar(200); this.fill.color.setHex(P.color); this.fill.intensity = .45; }
     else { this.fill.position.copy(sunDir(25, P.az + 180)).multiplyScalar(200); this.fill.color.setHex(P.hemi[0]); this.fill.intensity = P.intensity * .04; }
     if (this.hemi) { this.hemi.color.setHex(P.hemi[0]); this.hemi.groundColor.setHex(P.hemi[1]); this.hemi.intensity = P.hemi[2]; }
@@ -246,6 +250,7 @@ class Engine {
       sc.environment = env.pmrem; sc.environmentIntensity = P.env; sc.environmentRotation.set(0, env.rotY, 0);
       sc.background = null; this.skyProc.visible = false; this.dome.visible = true;
       const u = this.dome.material.uniforms; u.map.value = env.tex; u.rot.value.setFromMatrix4(new THREE.Matrix4().makeRotationY(env.rotY)).transpose();
+      u.clampMax.value = P.clampMax || 40;
       u.intensity.value = P.env * (name === 'night' ? 1.6 : 1); u.horizonFog.value = name === 'night' ? 1 : .55; u.horizonEnd.value = name === 'night' ? .58 : .16; /* fix loop 2 (visual P2-3): 35 deg */ // fix loop 1 (visual P2-3): the night HDRI horizon is forest; fade it into sea haze
       if (P.dome === 'sky') { this._skyUniforms(P, name); this.dome.visible = false; this.skyProc.visible = true; }
     } else {

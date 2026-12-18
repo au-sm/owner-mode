@@ -572,7 +572,7 @@ const lampM=M(0xfff1c8,{emissive:0xffd27a,emissiveIntensity:.15});
 [dayTex,nightTex].forEach(t=>t.colorSpace=THREE.SRGBColorSpace);
 // floodlights: physical units (candela) now that lights are physically based
 spots.forEach(s=>{s.decay=2;s.angle=.75;s.penumbra=.6;s.target.position.set(0,0,0)});
-const FLOOD=1400,ROAM_TOD=(()=>{const q=new URLSearchParams(location.search).get('tod');return q&&engine.TOD[q]?q:'golden'})();
+const FLOOD=1400,ROAM_TOD=(()=>{const q=new URLSearchParams(location.search).get('tod');return q&&engine.TOD[q]?q:'nosun'})(); // user request 2026-12-18: no sunlight by default (?tod=golden brings the sunset back)
 engine.attach({scene,camera:cam,hemi});
 // fix loop 1: the 8 floods only exist in the light list while lit (8 idle spot lights cost ~30 fps in window rooms).
 // Programs for the new light set compile in the background first; the switch lands when they are ready (instant in capture).

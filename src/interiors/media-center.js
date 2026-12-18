@@ -404,7 +404,7 @@ export async function load(ctx) {
     }
   }
   // exposure balance: exterior light is far brighter than the room, so scale the feed down (window a bit brighter than the screens)
-  const feedGain = () => { const tod = engine && engine.tod; return { day: .5, golden: .62, dusk: 1.2, night: 1.6 }[tod] || .7; };
+  const feedGain = () => { const tod = engine && engine.tod; return { day: .5, golden: .62, dusk: 1.2, night: 1.6, nosun: .55 }[tod] || .7; };
   M.feed.color.setScalar(feedGain() * .9); M.feedWin.color.setScalar(feedGain() * .75);
 
   /* ------------------------------------------------------------ models: projector screen + Camera_01 */
