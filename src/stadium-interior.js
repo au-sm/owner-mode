@@ -205,7 +205,7 @@ function makeMats() {
   M.wall = bakedMat(P('Concrete034', { color: 0xd3d1cc, roughness: .78, normalScale: .35, worldUV: 2.4, macro: { scale: 6, strength: .14 }, envMapIntensity: .45, vertexColors: true }), 'wall');   // precast concrete panels
   M.conc = bakedMat(P('Concrete034', { color: 0xb5b0a8, roughness: .85, worldUV: 4.5, macro: { scale: 12, strength: .14 }, envMapIntensity: .45, vertexColors: true }), 'conc');
   // kitchen / restroom wall: white subway tiles (generated), world-space UVs
-  const sub = canvas(256, 256, (g, w, h) => { g.fillStyle = '#cfcfca'; g.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) { const x = c * 64 + (r % 2) * 32, y = r * 32; const v = 236 + Math.floor(Math.random() * 12); g.fillStyle = `rgb(${v},${v},${v - 3})`; g.fillRect(x + 2, y + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x + 4, y + 4, 56, 4); } });
+  const sub = canvas(256, 256, (g, w, h) => { g.fillStyle = '#cbbfa9'; g.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) { const x = c * 64 + (r % 2) * 32, y = r * 32; const v = 238 + Math.floor(Math.random() * 10); g.fillStyle = `rgb(${v},${v - 7},${v - 20})`; g.fillRect(x + 2, y + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x + 4, y + 4, 56, 4); } });
   const st = new T.CanvasTexture(sub); st.colorSpace = T.SRGBColorSpace; st.wrapS = st.wrapT = T.RepeatWrapping; st.anisotropy = 8;
   M.kitchen = bakedMat(A.worldMaterial(new T.MeshStandardMaterial({ map: st, roughness: .18, envMapIntensity: .7 }), { scale: .6 }), 'kitchen');
   M.metal = bakedMat(P('Metal032', { color: 0xc8ccd0, metalness: 1, roughness: .32, worldUV: 1.2, envMapIntensity: .8, vertexColors: true }), 'metal');
@@ -289,7 +289,7 @@ function build(ctx) {
     capAt(B.kitchen, t0, [[KR, 0], [L.KI, 0], [L.KI, 3.1], [KR, 3.1]], 1); capAt(B.kitchen, t1, [[KR, 0], [L.KI, 0], [L.KI, 3.1], [KR, 3.1]], -1);
     const ti0 = tPlus(t0, L.KI, .15), ti1 = tPlus(t1, L.KI, -.15);
     ringBox(B.lam, ti0, ti1, L.KI - .006, L.KI + .028, .1, 1.02, col, { per: .6 });                 // counter front (brand colour)
-    ringBox(B.dark, ti0, ti1, L.KI - .004, L.KI + .024, 0, .1, 0x15171a, { per: .6, noTop: true });   // toe kick
+    ringBox(B.dark, ti0, ti1, L.KI - .004, L.KI + .024, 0, .1, 0x2a3040, { per: .6, noTop: true });   // toe kick (ink navy, never black)
     ringBox(B.metal, ti0, ti1, L.KI - .008, L.KI + .033, 1.02, 1.07, 0xe6e8ea, { per: .6 });          // stainless top
     sweep(B.metal, ti0, ti1, segs([ti0, ti1], L.KI, .6), L.KI + .0285, .55, L.KI + .0285, .5, { col: 0xd0d3d6 });  // kick rail
     L.addRingSolid({ t0: ti0, t1: ti1, k0: L.KI - .02, k1: L.KI + .036, y0: 0, y1: 1.1, tag: 'kiosk' });
@@ -297,7 +297,18 @@ function build(ctx) {
     const panels = 3; for (let i = 0; i < panels; i++) { const a = t0 + (t1 - t0) * i / panels, b = t0 + (t1 - t0) * (i + 1) / panels, tm = (a + b) / 2, w = arcT(b, L.KI) - arcT(a, L.KI);
       const m = basis(tm, L.KI + .004, 0), r = At.tiles['menu-' + kq.id]; const ii = panels - 1 - i, sub = { u0: r.u0 + (r.u1 - r.u0) * ii / panels, u1: r.u0 + (r.u1 - r.u0) * (ii + 1) / panels, v0: r.v0, v1: r.v1 };
       B.sign.add(quadUV(w - .02, 1.05, sub), off(m, 0, 3.78, .02)); const rn = At.tiles['name-' + kq.id]; B.sign.add(quadUV(w - .02, .42, { u0: rn.u0 + (rn.u1 - rn.u0) * ii / panels, u1: rn.u0 + (rn.u1 - rn.u0) * (ii + 1) / panels, v0: rn.v0, v1: rn.v1 }), off(m, 0, 4.5, .02)); }
-    ringBox(B.dark, t0, t1, L.KI, L.KI + .0025, 3.2, 4.78, 0x0d0f12, { per: .6, noTop: true });
+    ringBox(B.dark, t0, t1, L.KI, L.KI + .0025, 3.2, 4.78, 0x1b2540, { per: .6, noTop: true });
+    // interiors pass 2026-12-28 (brief 13): sophisticated stylized concession fronts. Fluted counter front in a deeper
+    // brand tone, an oak lip under the stainless top, a projecting brand canopy with a warm soffit strip over the counter,
+    // and an inlaid queue mat on the floor. All overhead or flush: the counter solid and queue rails are unchanged.
+    { const cd = new T.Color(col).multiplyScalar(.78).getHex(), ns = Math.max(8, Math.round((arcT(ti1, L.KI) - arcT(ti0, L.KI)) / .17));
+      for (let i = 0; i < ns; i++) { const t = ti0 + (ti1 - ti0) * (i + .5) / ns; B.lam.add(new T.CylinderGeometry(.038, .038, .8, 8), off(basis(t, L.KI + .028, 0), 0, .55, .005), cd); }
+      ringBox(B.lam, ti0, ti1, L.KI + .0272, L.KI + .0318, .93, 1.005, 0xc49a6c, { per: .6 });
+      ringBox(B.lam, t0, t1, L.KI - .002, L.KI + .052, 3.1, 3.2, col, { per: .6, bottom: true });
+      ringBox(B.lam, t0, t1, L.KI + .049, L.KI + .053, 3.04, 3.2, 0xf1e4cb, { per: .6, noTop: true, bottom: true });
+      ringBox(B.fix, tPlus(t0, L.KI, .3), tPlus(t1, L.KI, -.3), L.KI + .04, L.KI + .044, 3.092, 3.098, 0xffffff, { per: .6, noTop: true, bottom: true });
+      sweep(B.paint, ti0, ti1, ns, L.KI + .038, .031, L.KI + .17, .031, { col: 0xe9dcc4 });
+      sweep(B.paint, tPlus(ti0, L.KI, .12), tPlus(ti1, L.KI, -.12), ns, L.KI + .046, .033, L.KI + .162, .033, { col: new T.Color(col).lerp(new T.Color(0x34445c), .6).getHex() }); }
     // back counter + equipment
     const kb0 = tPlus(t0, KR, .25), kb1 = tPlus(t1, KR, -.25);
     ringBox(B.metal, kb0, kb1, KR, KR + .033, 0, .92, 0xd8dbde, { per: .6 });
@@ -321,7 +332,7 @@ function build(ctx) {
       else if (fk && i % 2 === 0) { B.glass.box(1.0, .42, .44, off(m, .55, 1.28, -.08)); B.metal.box(.96, .015, .4, off(m, .55, 1.08, -.08), 0xd8dbde); food3D(B, m, kq.kind, .55, 1.088, -.08); B.metal.box(1.02, .03, .46, off(m, .55, 1.5, -.08)); B.fix.box(.9, .01, .05, off(m, .55, 1.48, -.08)); }
       if (kq.kind === 'bar' || kq.kind === 'cafe' || i % 2 === 1) cups(B, m, -.05, 1.075, .12, kq.kind); }
     // pendants over the counter
-    for (let i = 0; i < 3; i++) { const t = ti0 + (ti1 - ti0) * (i + .5) / 3, m = basis(t, L.KI + .012, 0); B.dark.add(new T.CylinderGeometry(.008, .008, .5, 4), off(m, 0, 2.85, 0)); B.dark.add(new T.CylinderGeometry(.09, .2, .22, 16, 1, true), off(m, 0, 2.5, 0), 0x1b1d20); B.fix.add(new T.CircleGeometry(.17, 16), off(m, 0, 2.395, 0).multiply(new T.Matrix4().makeRotationX(Math.PI / 2))); }
+    for (let i = 0; i < 3; i++) { const t = ti0 + (ti1 - ti0) * (i + .5) / 3, m = basis(t, L.KI + .012, 0); B.dark.add(new T.CylinderGeometry(.008, .008, .5, 4), off(m, 0, 2.85, 0)); B.dark.add(new T.CylinderGeometry(.09, .2, .22, 16, 1, true), off(m, 0, 2.5, 0), 0xc9a25a); B.fix.add(new T.CircleGeometry(.17, 16), off(m, 0, 2.395, 0).multiply(new T.Matrix4().makeRotationX(Math.PI / 2))); }
     // queue rails: 2 lanes of stanchions + belts in front of the counter
     const lanes = kq.w > 8 ? 2 : 1;
     for (let q = 0; q < lanes; q++) { const tq = t0 + (t1 - t0) * (lanes === 1 ? .5 : q ? .72 : .28);

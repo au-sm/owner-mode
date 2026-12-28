@@ -8,6 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import * as DR from './_dress.js';   // interiors pass 2026-12-28: stylized set dressing (brief section 13)
 
 const O = [30, -40, 44];                 // underground pocket (exterior hidden, no window view)
 const W = 16, D = 13, H = 4.6;           // press room: x -8..8, z -6.5..6.5 (local)
@@ -37,14 +38,14 @@ export async function load(ctx) {
     wall: track(assets.pbr('Plaster001', { color: 0xd6d0c6, roughness: .92, worldUV: 2.6, macro: { scale: 6, strength: .05 } })),
     slat: track(assets.pbr('WoodFloor051', { color: 0xc49a6c, roughness: .55, worldUV: 1.4, normalScale: .6 })),
     walnut: track(assets.pbr('WoodFloor051', { color: 0x4a2e1c, roughness: .42, worldUV: 1.1 })),
-    ceil: track(assets.pbr('Concrete034', { color: 0x2a2c31, roughness: .95, worldUV: 3 })),
+    ceil: track(assets.pbr('Concrete034', { color: 0x3d4862, roughness: .95, worldUV: 3 })),   // painted navy deck
     steel: track(assets.pbr('Metal032', { color: 0xc3cad4, metalness: 1, roughness: .35, worldUV: .7 })),
     fabric: track(assets.pbr('Carpet012', { color: 0x1d4e57, roughness: 1, worldUV: .45, normalScale: .8 })),
     boothFloor: track(assets.pbr('Carpet012', { color: 0x30343c, roughness: .98, worldUV: 1.2 })),
-    blackMetal: track(new THREE.MeshStandardMaterial({ color: 0x141619, metalness: .7, roughness: .42 })),
+    blackMetal: track(new THREE.MeshStandardMaterial({ color: 0x3a4152, metalness: .55, roughness: .45 })),   // charcoal-navy paint
     chrome: track(new THREE.MeshStandardMaterial({ color: 0xe4e7ec, metalness: 1, roughness: .14 })),
-    plastic: track(new THREE.MeshStandardMaterial({ color: 0x0f1012, roughness: .55 })),
-    leather: track(new THREE.MeshPhysicalMaterial({ color: 0x15171a, roughness: .5, sheen: .4, sheenColor: new THREE.Color(0x30343a), clearcoat: .2, clearcoatRoughness: .5 })),
+    plastic: track(new THREE.MeshStandardMaterial({ color: 0x2a3040, roughness: .55 })),
+    leather: track(new THREE.MeshPhysicalMaterial({ color: 0x2f4a6a, roughness: .5, sheen: .5, sheenColor: new THREE.Color(0x7f9ac0), clearcoat: .2, clearcoatRoughness: .5 })),   // navy-blue upholstery
     foam: track(new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 1 })),
     rubber: track(new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: .9 })),
     paper: track(new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: .9 })),
@@ -372,6 +373,32 @@ export async function load(ctx) {
   }
   temps.forEach(g => g.dispose()); buckets.clear();
 
+  /* ------------------------------------------------------------ interiors pass 2026-12-28: set dressing (wall bands, stage
+     corners, desk top; no collider or seat is moved) */
+  {
+    const K = DR.makeKit(THREE, group, { seed: 23, artSize: 1024, litSize: 512, glowI: 2.4 }); track(K); const P = DR.PAL, at = K.at;
+    // south wall over the camera riser: framed match photography (painted), picture lights
+    [-5.6, -2.0, 1.6].forEach((x, i) => DR.artwork(K, at(x, 3.25, D / 2, Math.PI), 1.9, 1.05, 2 + i * 3, { frame: P.walnutD }));
+    // east wall: sconces either side of the live TV, a felt band under the slats
+    for (const z of [-.2, 3.4]) DR.sconce(K, at(W / 2, 2.25, z, -Math.PI / 2), { color: P.brass });
+    K.root.box(K.M.paint, 0x2f4f5a, .04, .5, D - .3, W / 2 - .02, 1.85, 0, .02);
+    // west wall either side of the booth glass: oak fluted panels with lit caps
+    for (const zc of [-(BZ + D / 2) / 2, (BZ + D / 2) / 2]) DR.panelWall(K, at(-W / 2, 0, zc, Math.PI / 2), D / 2 - BZ - .1, 2.6, { color: P.oak, gap: P.walnutD, board: .22 });
+    // stage corners (behind the walkable line): tall plants
+    DR.plant(K, at(-7.3, STAGE_H, -5.7), { kind: 'fig', h: 2.6, s: 1.15, pot: P.cream });
+    DR.plant(K, at(7.3, STAGE_H, -5.7, 1.3), { kind: 'palm', h: 2.4, s: 1.1, pot: P.terracotta });
+    // booth: plant on the desk end, warm strip under the desk lip
+    DR.plant(K, at(DX, .785, 2.7), { kind: 'snake', h: 1.0, s: .36, pot: P.terracotta });
+    K.root.box(K.M.glow, 0, .015, .015, 5.7, DX - .46, .72, 0);
+    DR.panelWall(K, at(DX + .47, 0, 0, Math.PI / 2), 5.8, .7, { color: P.oak, gap: P.walnutD, board: .16, cap: false });   // fluted oak desk front
+    for (const z of [-BZ + .03, BZ - .03]) { const q = at((BX0 + BX1) / 2, 1.9, z, z < 0 ? 0 : Math.PI);   // oak frames round the felt panels + sconces
+      q.box(K.M.satin, P.oak, 3.75, .07, .05, 0, .74, .02, .015); q.box(K.M.satin, P.oak, 3.75, .07, .05, 0, -.74, .02, .015);
+      q.box(K.M.satin, P.oak, .07, 1.55, .05, -1.84, 0, .02, .015); q.box(K.M.satin, P.oak, .07, 1.55, .05, 1.84, 0, .02, .015);
+      DR.sconce(K, q.at(0, 1.05, 0), { color: P.brass }); }
+    // centre aisle runner (flush, the camera line)
+    DR.rug(K, at(0, 0, .5), 1.5, 6.6, { colors: ['#2f4a6a', '#e9cfa3', '#17c3b2', '#ffc857'], edge: 0x26324a, res: 256 });
+    K.flush();
+  }
   /* ------------------------------------------------------------ live pitch feed (render target from the broadcast gantry) */
   const FEED = [{ w: 512, h: 288, every: 0 }, { w: 768, h: 432, every: 6 }, { w: 1024, h: 576, every: 3 }, { w: 1600, h: 900, every: 1 }][TIER];
   const rt = track(new THREE.WebGLRenderTarget(FEED.w, FEED.h, { type: THREE.HalfFloatType, samples: TIER >= 2 ? 4 : 0, depthBuffer: true }));

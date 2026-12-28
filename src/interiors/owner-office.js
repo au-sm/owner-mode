@@ -16,6 +16,7 @@ const SC = 1.35;                       // metres -> game units (person 2.4 u ~ 1
 const W = 14, D = 9, H = 4;            // interior size in game units
 const ORIGIN = [0, 18, 46];            // floor centre (world). Glass wall at z = 41.5, south touchline at z = 23
 const SEASON = 20;
+import * as DR from './_dress.js';   // interiors pass 2026-12-28: code-built stylized furniture + set dressing (brief section 13)
 const money = n => { const a = Math.abs(n), s = n < 0 ? '-$' : '$'; return a >= 1e6 ? s + (a / 1e6).toFixed(2) + 'M' : a >= 1e3 ? s + Math.round(a / 1e3) + 'K' : s + Math.round(a); };
 const num = n => Math.round(n).toLocaleString('en-US');
 
@@ -35,7 +36,7 @@ const TOD_LIGHT = {
   nosun: { slots: .6, lamp: .4, pend: .55, trophy: .85, envWin: 2.4, envIn: .75, winCol: 0xe6ebf0, glassEnv: 1 },   // no direct sun: neutral sky through the glass
 };
 
-let live = null, hooked = false, keyEvery = 3;      // the loaded room (one at a time) for engine listeners registered once
+let live = null, hooked = false, keyEvery = 3, KIT = null;      // the loaded room (one at a time) for engine listeners registered once
 
 export async function load(ctx) {
   const { THREE, assets, engine, renderer } = ctx;
@@ -102,14 +103,14 @@ export async function load(ctx) {
     plaster: reg(tintWhenReady(assets.pbr('Plaster001', { color: 0xe4dacb, worldUV: 3.5, macro: { scale: 5, strength: .05 } }), 0xeee3d3), .7),
     ceil: reg(tintWhenReady(assets.pbr('Plaster001', { color: 0xf0ebe3, worldUV: 4, roughness: .95 }), 0xf6f1ea), .6),
     walnut: reg(tintWhenReady(assets.pbr('WoodFloor051', { color: 0x4a3020, worldUV: 1.1, macro: { scale: 3, strength: .07 }, roughness: .45 }), 0x6e4a33), 1),
-    bronze: reg(tintWhenReady(assets.pbr('Metal032', { color: 0x3a3430, worldUV: 1, metalness: 1, roughness: .38 }), 0x5a4c40), 1),
+    bronze: reg(tintWhenReady(assets.pbr('Metal032', { color: 0x7a6650, worldUV: 1, metalness: .55, roughness: .4 }), 0x9a8262), 1),   // painted bronze (was near black)
     steel: reg(tintWhenReady(assets.pbr('Metal032', { color: 0xc3cad4, worldUV: .6, metalness: 1, roughness: .3 }), 0xd9dee4), 1),
     concrete: reg(assets.pbr('Concrete034', { color: 0xb9b4aa, worldUV: 3 }), .6),
     brass: reg(new THREE.MeshStandardMaterial({ color: 0xc9a25a, metalness: 1, roughness: .28 })),
     gold: reg(new THREE.MeshPhysicalMaterial({ color: 0xf3c35a, metalness: 1, roughness: .16, clearcoat: .4, clearcoatRoughness: .1 }), 1.4),
     silver: reg(new THREE.MeshPhysicalMaterial({ color: 0xe2e6ea, metalness: 1, roughness: .12, clearcoat: .4 }), 1.4),
-    black: reg(new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: .32, metalness: .2 })),
-    leather: reg(new THREE.MeshPhysicalMaterial({ color: 0x17110e, roughness: .48, sheen: .4, sheenRoughness: .6, sheenColor: new THREE.Color(0x3a2c24) }), .8),
+    black: reg(new THREE.MeshStandardMaterial({ color: 0x232838, roughness: .36, metalness: .15 })),   // ink navy, never black (brief 13)
+    leather: reg(new THREE.MeshPhysicalMaterial({ color: 0x6e3a24, roughness: .46, sheen: .4, sheenRoughness: .6, sheenColor: new THREE.Color(0xb07a58) }), .8),   // cognac leather
     glass: reg(new THREE.MeshPhysicalMaterial({ color: 0xbfd3dc, roughness: .04, metalness: 0, transparent: true, opacity: .1, clearcoat: 1, clearcoatRoughness: .02, depthWrite: false, side: THREE.DoubleSide }), .6),
     shelfGlass: reg(new THREE.MeshPhysicalMaterial({ color: 0xd8efe8, roughness: .05, transparent: true, opacity: .28, clearcoat: 1, depthWrite: false }), 1),
     led: T(new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffd2a0, emissiveIntensity: 6 })),
@@ -151,8 +152,6 @@ export async function load(ctx) {
   B(M.marble, W, .2, hd - ENTRY, 0, -.1, (ENTRY + hd) / 2);
   B(M.brass, W, .012, .05, 0, .004, ENTRY);
   B(M.marble, W + .8, .05, .5, 0, -.02, -hd - .25);               // stone sill under the glass
-  B(M.carpet, 5.4, .03, 5.4, -4.25, .015, -.5, 0, .012);           // lounge rug
-  B(M.carpet, 5.0, .03, 3.4, 0, .015, -2.6, 0, .012);              // desk rug
   B(M.ceil, W, .2, D, 0, H + .1, 0);
   // walls (interior faces at +-hw / +-hd); south wall has the corridor door opening (x -1.1..1.1, h 3.1)
   B(M.plaster, .2, H, D, -hw - .1, H / 2, 0);
@@ -373,7 +372,7 @@ export async function load(ctx) {
   }
 
   /* ---------------- build 4: meeting table, bar cart, TV wall, floor lamp, desk phone + papers ---------------- */
-  const XCOL = [];
+  const XCOL = [], MCH = [];
   {
     const u = SC;   // metres -> units
     // meeting table (walnut top on two steel pedestals) with four leather chairs, east of the desk
@@ -382,8 +381,7 @@ export async function load(ctx) {
     for (const dx of [-.55, .55]) { B(M.steel, .08 * u, .7 * u, .08 * u, MX + dx * u, .36 * u, MZ); B(M.steel, .5 * u, .03 * u, .6 * u, MX + dx * u, .015 * u, MZ); }
     for (const [cx, cz, ry] of [[-.5, -.75, 0], [.5, -.75, 0], [-.5, .75, Math.PI], [.5, .75, Math.PI]]) {
       const x = MX + cx * u, z = MZ + cz * u;
-      B(M.leather, .48 * u, .08 * u, .46 * u, x, .46 * u, z, ry, .02); B(M.leather, .48 * u, .5 * u, .07 * u, x, .75 * u, z + (ry ? -.22 : .22) * u, ry, .02);
-      for (const [lx, lz] of [[-.2, -.18], [.2, -.18], [-.2, .18], [.2, .18]]) B(M.steel, .025 * u, .44 * u, .025 * u, x + lx * u, .22 * u, z + lz * u);
+      MCH.push([x, z, ry]);   // interiors pass: upholstered chairs from the kit (dressOffice), facing the table
     }
     for (const [x, z] of [[MX - .25 * u, MZ + .1 * u], [MX + .35 * u, MZ - .12 * u]]) B(M.paper, .21 * u, .006 * u, .3 * u, x, .77 * u, z, Math.random() * .4 - .2);   // papers
     XCOL.push({ x: (x0 + MX), z: (z0 + MZ), hw: 1.35 * u, hd: 1.0 * u });
@@ -486,36 +484,63 @@ export async function load(ctx) {
     return root;
   }
   // model forward axes were checked in renders: desk drawers/modesty panel face +z; seating faces +z
-  const loads = [
-    place('metal_office_desk', 0, DZ, Math.PI),
-    place('desk_lamp_arm_01', -.95, DZ - .05, Math.PI * .8, { y: 1.075, cast: false }),
-    place('potted_plant_04', .95, DZ + .25, .6, { y: 1.075, s: SC * 1.15 }),
-    place('Sofa_01', LX + 1.55, LZ, -Math.PI / 2, { s: SC * 1.12 }),
-    place('modern_arm_chair_01', LX, LZ - 2.05, 0),
-    place('modern_arm_chair_01', LX, LZ + 1.95, Math.PI),
-    place('CoffeeTable_01', LX, LZ, Math.PI / 2, { s: SC * .95 }),
-    place('Television_01', -hw + .36, LZ - 1.45, Math.PI / 2, { y: .82, s: SC * .8 }),
-    place('wooden_bookshelf_worn', BX, BZ, -Math.PI / 2),
-    place('potted_plant_01', hw - .75, -hd + .75, .4, { s: SC * 1.3 }),
-    place('potted_plant_01', -hw + .75, -hd + .75, 2.1, { s: SC * 1.3 }),
-    place('modern_ceiling_lamp_01', -.85, DZ, 0, { y: H - 1.17 * SC, cast: false, tune: m => { if (/globe|glass/i.test(m.name)) { m.emissive = new THREE.Color(0xffc98f); m.emissiveIntensity = 2.5; m.userData.pend = true; } } }),
-    place('modern_ceiling_lamp_01', .85, DZ, 0, { y: H - 1.17 * SC, cast: false, tune: m => { if (/globe|glass/i.test(m.name)) { m.emissive = new THREE.Color(0xffc98f); m.emissiveIntensity = 2.5; m.userData.pend = true; } } }),
-  ];
-  const [desk, lamp] = await Promise.all(loads);
-  if (lamp) lamp.traverse(m => { if (m.isMesh && /light/i.test(m.material.name)) { m.material.emissive = new THREE.Color(0xffd9a8); m.material.emissiveIntensity = 4; m.material.userData.lampBulb = true; } });
-
-  // books in the scanned shelf: 4 shelves, instanced spines (one draw)
-  {
-    const shelfY = [.12, .62, 1.12, 1.62].map(v => v * SC + .03), n = 4 * 22;
-    const bookG = T(new THREE.BoxGeometry(1, 1, 1)); bookG.translate(0, .5, 0);
-    uvRect(bookG, 0, 1 - 1024 / 1024, .5, 1 - 760 / 1024);
-    const books = new THREE.InstancedMesh(bookG, M.mem, n); books.castShadow = books.receiveShadow = true;
-    const rnd = (i => () => (i = (i * 16807) % 2147483647) / 2147483647)(7);
-    let k = 0; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-    for (const y of shelfY) { let z = -.82; while (z < .8 && k < n) { const t = .045 + rnd() * .04, hh = .34 + rnd() * .2, lean = rnd() < .08 ? .25 : 0; if (rnd() < .1) { z += .12; continue; } e.set(lean, 0, 0); q.setFromEuler(e); m.compose(V3(BX + .05 - rnd() * .04, y, BZ + z + t / 2), q, V3(.38 + rnd() * .06, hh, t)); books.setMatrixAt(k++, m); z += t + .004; } }
-    books.count = k; group.add(books);
+  // interiors pass 2026-12-28 (brief 13): code-built stylized furniture on the old scanned-model footprints, plus set
+  // dressing (painted rugs, walnut wainscot, lounge coffer with slats + cove, pendants, sconces, art, lit shelving).
+  // Nothing here moves a seat, trigger or collider; the dressing sits on existing footprints or in the wall bands.
+  function dressOffice() {
+    const K = DR.makeKit(THREE, group, { seed: 11 }); KIT = K; disp.add(K);
+    [K.M.paint, K.M.satin, K.M.shade].forEach(m => reg(m, .45)); reg(K.M.metal, 1.1); reg(K.M.glass, .6); reg(K.art().m, .2);
+    const P = DR.PAL, at = K.at, club = (S0 && S0.name ? S0.name : 'Capital City CF');
+    // rugs (lounge: navy field + medallion; desk: cream lattice)
+    DR.rug(K, at(LX, 0, LZ), 5.2, 5.2, { style: 'field', colors: ['#2e3d57', '#e9cfa3', '#17c3b2', '#c97f63'] });
+    DR.rug(K, at(0, 0, -2.6), 4.8, 3.2, { colors: ['#e9dcc4', '#b59f7a', '#c97f63', '#34445c'], edge: 0x8a6a4a });
+    // desk zone
+    DR.execDesk(K, at(0, 0, DZ, Math.PI), { w: 2.8, d: 1.3, h: 1.075 });
+    { const q = at(-.95, 1.075, DZ - .05, .5);   // banker's lamp
+      q.cyl(K.M.metal, P.brass, .13, .15, .03, 0, .015, 0, 24); q.cyl(K.M.metal, P.brass, .018, .018, .42, 0, .22, 0, 8);
+      q.box(K.M.metal, P.brass, .02, .02, .16, 0, .42, .07, .005);
+      const sh = q.at(0, .46, .16); sh.cyl(K.M.satin, P.tealD, .17, .17, .4, 0, 0, 0, 20, 0, Math.PI / 2, true); sh.box(K.M.glow, 0, .36, .01, .2, 0, -.07, 0); }
+    DR.plant(K, at(.98, 1.075, DZ + .3), { kind: 'snake', h: 1.25, s: .42, pot: P.terracotta });
+    for (const s of [-1, 1]) DR.pendant(K, at(s * .85, H, DZ), { style: 'drum', drop: 1.2, r: .32 });
+    // lounge
+    DR.sofa(K, at(LX + 1.55, 0, LZ, -Math.PI / 2), { len: 2.5, depth: 1.0, seatH: .6, color: P.navy, backH: 1.12, pillows: [P.cream, P.ochre, P.teal, P.blush] });
+    DR.armchair(K, at(LX, 0, LZ - 2.05, 0), { color: P.cognac, seatH: .56, pillow: P.cream, leg: P.walnutD });
+    DR.armchair(K, at(LX, 0, LZ + 1.95, Math.PI), { color: P.cognac, seatH: .56, pillow: P.sage, leg: P.walnutD });
+    DR.coffeeTable(K, at(LX, 0, LZ, Math.PI / 2), { w: 1.9, d: .95, h: .48, top: P.stone, base: P.walnutD });
+    DR.pendant(K, at(LX, H, LZ), { style: 'dome', drop: .9, r: .5, color: P.brass });
+    { // credenza styling (where the scanned TV stood): vase, brass orb sculpture, books
+      const q = at(-hw + .36, .82, LZ - 1.45);
+      q.lathe(K.M.satin, P.terracotta, [[0, 0], [.08, 0], [.14, .12], [.12, .32], [.06, .42], [.07, .48], [0, .48]], 0, 0, -.2, 24);
+      q.box(K.M.satin, P.stone, .2, .12, .2, 0, .06, .35, .02); q.sph(K.M.metal, P.brass, .1, 0, .22, .35);
+      [P.navy, P.cream, P.rust].forEach((c, i) => q.box(K.M.paint, c, .26, .05, .34 - i * .03, 0, .025 + i * .052, .85, .006, .1 * i)); }
+    // lounge ceiling coffer: dropped walnut frame, slats, warm cove (above every camera)
+    { const x0c = -6.3, x1c = -2.2, z0c = -3.3, z1c = 2.3, cx = (x0c + x1c) / 2, cz = (z0c + z1c) / 2, wq = x1c - x0c, dq = z1c - z0c, y = H - .14;
+      K.root.box(K.M.satin, P.walnut, wq, .22, .18, cx, y, z0c, .03); K.root.box(K.M.satin, P.walnut, wq, .22, .18, cx, y, z1c, .03);
+      K.root.box(K.M.satin, P.walnut, .18, .22, dq, x0c, y, cz, .03); K.root.box(K.M.satin, P.walnut, .18, .22, dq, x1c, y, cz, .03);
+      K.root.box(K.M.glow, 0, wq - .24, .012, .03, cx, y + .1, z0c + .1); K.root.box(K.M.glow, 0, wq - .24, .012, .03, cx, y + .1, z1c - .1);
+      for (let i = 0; i < 14; i++) K.root.box(K.M.satin, P.oak, .07, .06, dq - .2, x0c + .25 + i * (wq - .5) / 13, H - .05, cz, .015); }
+    // south wall: walnut wainscot with a brass dado either side of the door, sconces, lit club name over the door
+    for (const s of [-1, 1]) { const xc = s * (hw + 1.3) / 2, wq = hw - 1.3;
+      DR.panelWall(K, at(xc, 0, hd, Math.PI), wq, 1.15, { color: P.walnut, board: .34, cap: false });
+      K.root.box(K.M.metal, P.brass, wq, .04, .07, xc, 1.17, hd - .05, .01);
+      DR.sconce(K, at(s * 1.85, 2.45, hd, Math.PI)); }
+    DR.plate(K, at(0, 3.5, hd, Math.PI), 1.9, .3, club.toUpperCase(), { bg: '#1b2540', fg: '#ffc857', accent: '#17c3b2', res: 512, resH: 80 });
+    // west wall art over the bar cart, east lit shelving (on the old scanned bookshelf footprint)
+    DR.artwork(K, at(-hw, 2.35, 3.0, Math.PI / 2), 1.15, 1.35, 2);
+    DR.shelving(K, at(BX, 0, BZ, -Math.PI / 2), { w: 1.85, h: 2.75, d: .62, rows: 5, back: P.navy, wood: P.walnut });
+    // window-corner plants (old scanned-plant footprints)
+    DR.plant(K, at(hw - .75, 0, -hd + .75, .4), { kind: 'fig', h: 2.7, s: 1.25, pot: P.cream });
+    DR.plant(K, at(-hw + .75, 0, -hd + .75, 2.1), { kind: 'palm', h: 2.4, s: 1.2, pot: P.cream });
+    // trophy cabinet: navy suede back panel, lit shelf edges, fluted walnut base front with brass pulls
+    K.root.box(K.M.paint, P.navyD, .03, 2.0, TL - .2, hw - .07, 2.0, TZ);
+    for (const y of [1.75, 2.45, 3.0]) K.root.box(K.M.glow, 0, .012, .012, TL - .3, TX - .2, y - .03, TZ);
+    DR.panelWall(K, at(TX - .29, 0, TZ, -Math.PI / 2), TL - .06, .86, { color: P.walnut, board: .24, cap: false });
+    for (let i = 0; i < 4; i++) K.root.box(K.M.metal, P.brass, .03, .025, .2, TX - .34, .78, TZ - TL / 2 + (i + .5) * TL / 4, .008);
+    // meeting chairs
+    for (const [x, z, ry] of MCH) DR.chair(K, at(x, 0, z, ry), { seatH: .68, w: .66, d: .6, color: P.cognac, leg: P.walnutD });
+    K.flush();
   }
-
+  dressOffice();
   // contact shadow blobs under furniture
   blob(0, DZ, 3.2, 1.7); blob(0, DZ - 1.25, 1.2, 1.2);
   blob(LX + 1.55, LZ, 1.3, 2.7); blob(LX, LZ - 2.05, 1.3, 1.3); blob(LX, LZ + 1.95, 1.3, 1.3); blob(LX, LZ, 1.6, 2.2);
@@ -559,6 +584,7 @@ export async function load(ctx) {
     M.ceil.emissive.setHex(0xfff0dc); M.ceil.emissiveIntensity = .05 * L.slots * k;   // fake ceiling bounce from the lit floor
     M.deskScr.emissiveIntensity = M.wallScr.emissiveIntensity = 1.25 * ke;
     group.traverse(o => { if (o.isMesh) { const m = o.material; if (m.userData.pend) m.emissiveIntensity = Math.min(1.2, 2 * L.pend * ke); if (m.userData.lampBulb) m.emissiveIntensity = Math.min(2, 3 * L.lamp * ke); } });   // fix loop 2 (P2-4, P3-5): no blown globes
+    if (KIT) { KIT.M.glow.emissiveIntensity = 2.4 * Math.max(.7, L.slots) * ke; KIT.M.shade.emissiveIntensity = (.5 + 1.2 * L.pend) * ke; }
     M.glass.envMapIntensity = L.glassEnv;
     buildEnv(tod);
   }
@@ -619,6 +645,8 @@ export async function load(ctx) {
       trophies: { pos: [WX(2.9), y0 + 1.75, WZ(TZ + .35)], look: [WX(hw - .3), y0 + 1.4, WZ(TZ)], fov: 46.4 },   // square on to the backlit cabinet, the dark pane out of frame
       kickoff: { pos: [WX(.5), y0 + 2.1, WZ(-hd - 1.2)], look: [0, -2, 0], fov: 39.6 },                        // from the terrace rail
     },
+    // interiors pass: office people keep out of the window camera's sight line (it looked through an NPC's head)
+    lifeAvoid: [{ minX: WX(1.9), maxX: WX(hw), minZ: WZ(-hd), maxZ: WZ(-.3) }],
     bounds: [{ minX: WX(-hw + .35), maxX: WX(hw - .35), minZ: WZ(-hd + .35), maxZ: WZ(hd - .3) }],
     colliders: [...XCOL,
       { x: WX(0), z: WZ(DZ), hw: 1.4, hd: .7 }, { x: WX(0), z: WZ(DZ - 1.25), hw: .5, hd: .5 },

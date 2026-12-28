@@ -13,6 +13,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import * as DR from './_dress.js';   // interiors pass 2026-12-28: code-built stylized furniture + dressing (brief section 13)
 
 // ---- layout (world units; 1 m ~ 1.3 u so a 2.4 u person matches the scanned furniture) ----
 const Y = 19.6;                         // floor: above the top upper-tier row (18.4) and its crowd, below the roof (25)
@@ -317,6 +318,53 @@ export async function load(ctx) {
   }
   BOX.dispose();
 
+  // ======================================================================= interiors pass 2026-12-28: code-built furniture
+  // (on the old scanned-model footprints and colliders), rugs, pendants, sconces, art; one kit (about 7 draws) per open
+  // suite inside its detail group, so the existing cull still hides it with the suite
+  const SPAL = [   // per finish: sofa, frame, chair, pillows, rug colours, pendant metal
+    { sofa: 0xd8c6a8, frame: 0xb89a74, chair: 0x8a4a2c, pil: [DR.PAL.terracotta, DR.PAL.sage, DR.PAL.cream], rug: ['#c9a27a', '#f1e4cb', '#7f9a86', '#d9835f'], metal: DR.PAL.brass },
+    { sofa: 0x9fb2a4, frame: 0x7f9a86, chair: 0xe7bfae, pil: [DR.PAL.cream, DR.PAL.clay, DR.PAL.powder], rug: ['#d8c8ae', '#f4efe6', '#62778c', '#c4906f'], metal: DR.PAL.steel },
+    { sofa: 0x1f7f76, frame: 0x17605a, chair: 0xe5b25d, pil: [DR.PAL.gold, DR.PAL.cream, DR.PAL.coral], rug: ['#1b4d4a', '#f1e4cb', '#ffc857', '#17c3b2'], metal: DR.PAL.brass },
+    { sofa: 0x34445c, frame: 0x26324a, chair: 0xc97f63, pil: [DR.PAL.gold, DR.PAL.cream, DR.PAL.teal], rug: ['#1b2540', '#e9cfa3', '#ffc857', '#a9bfd0'], metal: DR.PAL.brass },
+  ];
+  const kits = [];
+  function dressSuite(s, g, z0, TX) {
+    const K = DR.makeKit(THREE, g, { seed: 30 + s.i, envMap: envTex, artSize: 1024 }); kits.push(K); const P = DR.PAL, sp = SPAL[s.i], at = (x, y, z, ry = 0) => K.at(x, y, z, ry);
+    DR.rug(K, at(TX, Y, z0 + 1.55), 3.8, 2.7, { style: s.i % 2 ? 'lattice' : 'field', colors: sp.rug, edge: 0x3a3f4a });
+    DR.sofa(K, at(TX, Y, z0 + .85, 0), { len: 2.45, depth: 1.05, seatH: .58, color: sp.sofa, frame: sp.frame, pillows: sp.pil, leg: sp.metal });
+    DR.coffeeTable(K, at(TX, Y, z0 + 2.05, 0), { w: 1.75, d: .95, h: .46, top: s.i === 3 ? 0x2a2d36 : P.chalk, base: s.i === 1 ? P.stone : P.walnutD });
+    DR.armchair(K, at(52.75, Y, z0 + 2.15, Math.PI / 2 + .35), { color: sp.chair, seatH: .56, depth: 1.05, len: 1.2, backH: 1.25, leg: P.walnutD, pillow: P.cream });
+    { const q = at(57.35, Y, z0 + 2.0, -Math.PI / 2);   // tufted ottoman
+      q.box(K.M.satin, sp.chair, .95, .36, .78, 0, .26, 0, .12); q.box(K.M.satin, sp.frame, .9, .08, .74, 0, .06, 0, .03);
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 2; b++) q.sph(K.M.satin, sp.frame, .025, -.3 + a * .3, .445, -.17 + b * .34); }
+    DR.stool(K, at(53.25, Y, z0 - SW / 2 + .55), { seatH: 1.0, color: sp.chair, leg: sp.metal });
+    DR.pendant(K, at(TX, Y + H, z0 + 2.05), { style: s.i % 2 ? 'dome' : 'globe', drop: 1.25, r: s.i % 2 ? .45 : .3, color: sp.metal });
+    // credenza styling where the scanned TV stood: vase with stems, books, sculpture
+    { const q = at(TX + 1.15, Y + .64, z0 + SW / 2 - .42);
+      q.lathe(K.M.satin, s.i === 2 ? P.cream : P.terracotta, [[0, 0], [.07, 0], [.12, .1], [.1, .28], [.05, .36], [.06, .4], [0, .4]], 0, 0, 0, 22);
+      for (let k = 0; k < 5; k++) q.cyl(K.M.paint, P.leafD, .006, .006, .5, (k - 2) * .03, .55, (k % 2) * .02, 4, (k - 2) * .12);
+      for (let k = 0; k < 5; k++) q.sph(K.M.satin, [P.blush, P.butter, P.cream, P.coral, P.sage][k], .045, (k - 2) * .09, .8 + (k % 2) * .05, (k % 2) * .03);
+      [P.navy, P.cream, P.rust].forEach((c, k) => q.box(K.M.paint, c, .3, .05, .22, -.75, .025 + k * .052, 0, .006, .15 * k));
+      q.sph(K.M.metal, sp.metal, .09, -2.3, .09, 0); }
+    // art on the corridor-side wall, sconces either side of the TV
+    DR.artwork(K, at(XC - .1, Y + 2.2, z0 + 2.0, -Math.PI / 2), 1.5, 1.05, 4 + s.i);
+    for (const sx of [-1, 1]) DR.sconce(K, at(TX + sx * 1.8, Y + 2.2, z0 + SW / 2 - .06, Math.PI), { color: sp.metal });
+    { const fc = [P.oak, P.stone, P.tealD, P.navy][s.i], CZf = z0 - SW / 2 + .5 + .4;   // fluted counter front (on the counter collider face)
+      DR.panelWall(K, at(55.8, Y + .12, CZf), 3.95, .98, { color: fc, gap: fc, board: .16, cap: false }); }
+    // dropped-ceiling feature: slatted timber raft over the lounge, warm reveal
+    for (let k = 0; k < 9; k++) K.root.box(K.M.satin, P.oak, .07, .05, 2.6, 53.1 + k * .5, Y + H - .17, z0 + 1.6, .01);
+    K.flush();
+  }
+  function dressCorridor() {
+    const K = DR.makeKit(THREE, group, { seed: 77, envMap: envTex, artSize: 1024 }); kits.push(K); const P = DR.PAL, at = (x, y, z, ry = 0) => K.at(x, y, z, ry);
+    // runner rug, plants on the old scanned-plant spots, timber ceiling beams, sconces between the paintings
+    DR.rug(K, at((XC + XE) / 2 + .1, Y, (ZN + ZS) / 2 - .5), 1.5, ZS - ZN - 4.5, { colors: ['#34445c', '#e9cfa3', '#c97f63', '#ffc857'], edge: 0x26324a, res: 256 });
+    DR.plant(K, at(XE - .55, Y, ZS - 1.0), { kind: 'fig', h: 2.4, s: 1.05, pot: P.cream });
+    DR.plant(K, at(XE - .55, Y, ZN + .7, 2.1), { kind: 'palm', h: 2.2, s: 1.0, pot: P.terracotta });
+    for (let z = ZN + 2 + 1.6; z < ZS - 1; z += 3.2) { K.root.box(K.M.satin, P.oakL, XE - XC - .1, .07, .22, (XC + XE) / 2, Y + HC - .035, z, .02); K.root.box(K.M.glow, 0, XE - XC - .5, .008, .03, (XC + XE) / 2, Y + HC - .072, z, 0); }
+    for (const z of [-4.95, 4.95, -14.4, 14.4]) DR.sconce(K, at(XE, Y + 2.15, z, -Math.PI / 2));
+    K.flush();
+  }
   // ======================================================================= scanned furniture (Poly Haven)
   const detailGroups = suites.map(() => { const g = new THREE.Group(); group.add(g); return g; });
   async function placeModel(id, parent, x, y, z, ry, sc = FS, tint) {
@@ -330,18 +378,11 @@ export async function load(ctx) {
   suites.forEach(s => {
     if (!s.open) return;
     const g = detailGroups[s.i], z0 = s.z, TX = (XG + XC) / 2 - .2;
-    jobs.push(placeModel('sofa_02', g, TX, Y, z0 + .85, 0));                       // faces the TV wall (+z)
-    jobs.push(placeModel('CoffeeTable_01', g, TX, Y, z0 + 2.05, 0));
-    jobs.push(placeModel('mid_century_lounge_chair', g, 52.75, Y, z0 + 2.15, Math.PI / 2 + .35));
-    jobs.push(placeModel('Ottoman_01', g, 57.35, Y, z0 + 2.0, -Math.PI / 2));
-    jobs.push(placeModel('Television_01', g, TX + 1.15, Y + .64, z0 + SW / 2 - .42, Math.PI, 1.1));   // vintage set on the credenza
-    jobs.push(placeModel('bar_chair_round_01', g, 53.25, Y, z0 - SW / 2 + .55, Math.PI / 2));
-    if (TIER >= 1) jobs.push(placeModel('modern_ceiling_lamp_01', g, TX, Y + H - 1.17 * FS - .02, z0 + 2.05, 0));
+    dressSuite(s, g, z0, TX);
   });
-  // corridor plants
-  jobs.push(placeModel('potted_plant_01', group, XE - .55, Y, ZS - 1.0, 0, 1.6));
-  jobs.push(placeModel('potted_plant_01', group, XE - .55, Y, ZN + .7, 2.1, 1.6));
+  dressCorridor();
   await Promise.all(jobs);
+
 
   // ======================================================================= lights
   if (TIER >= 2 && !rectInit) { try { RectAreaLightUniformsLib.init(); rectInit = true; } catch (e) { } }
@@ -568,6 +609,7 @@ export async function load(ctx) {
       group.traverse(o => { if (o.isLight && o.dispose) o.dispose(); });
       // scanned furniture geometry is shared with the asset cache: only dispose what this module created
       disposables.forEach(x => x && x.dispose && x.dispose());
+      kits.forEach(k => k.dispose());
     },
   };
 }

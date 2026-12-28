@@ -14,7 +14,10 @@ export function attach(room, id, ctx) {
   if (!list.length || !C || typeof C.spawn !== 'function' || !room.group) return null;
   const tier = (ctx.quality && ctx.quality()) || 'high', cap = tier === 'low' ? 1 : tier === 'medium' ? Math.min(3, list.length) : list.length;
   const G = room.group, o = G.position, B = room.bounds || [], COL = room.colliders || [];
-  const free = (x, z, r) => (!B.length || B.some(b => x - r >= b.minX && x + r <= b.maxX && z - r >= b.minZ && z + r <= b.maxZ)) && !COL.some(c => Math.abs(x - c.x) < c.hw + r && Math.abs(z - c.z) < c.hd + r);
+  // interiors pass 2026-12-28: rooms can keep people out of fixed-camera sight lines (room.lifeAvoid: [{minX,maxX,minZ,maxZ}], world)
+  const AV = room.lifeAvoid || [];
+  const free = (x, z, r) => (!B.length || B.some(b => x - r >= b.minX && x + r <= b.maxX && z - r >= b.minZ && z + r <= b.maxZ)) && !COL.some(c => Math.abs(x - c.x) < c.hw + r && Math.abs(z - c.z) < c.hd + r)
+    && !AV.some(a => x + r > a.minX && x - r < a.maxX && z + r > a.minZ && z - r < a.maxZ);
   const clear = (x0, z0, x1, z1) => { const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / .3); for (let i = 1; i <= n; i++) if (!free(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, .38)) return false; return true; };
   const sp = room.spawn || { x: o.x, z: o.z }, fy = (sp.y ?? o.y) - o.y;
   const spot = (from, tries = 40) => { for (let k = 0; k < tries; k++) { const b = pick(B.length ? B : [{ minX: o.x - 3, maxX: o.x + 3, minZ: o.z - 3, maxZ: o.z + 3 }]); const x = rnd(b.minX, b.maxX), z = rnd(b.minZ, b.maxZ);

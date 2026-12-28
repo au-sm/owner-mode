@@ -10,6 +10,7 @@
 // Static geometry is merged per material (one draw per material). All coordinates below are LOCAL to the room group.
 import * as BGU from 'three/addons/utils/BufferGeometryUtils.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import * as DR from './_dress.js';   // interiors pass 2026-12-28: stylized set dressing (brief section 13)
 
 const ORIGIN = [0, -40, 40];
 const H = 4.6;           // locker room ceiling
@@ -333,6 +334,34 @@ export async function load(ctx) {
   } catch (e) { console.warn('[locker-room] chalkboard', e); }
   if (!board) { // fallback: wall-mounted board
     const b = mesh(new THREE.PlaneGeometry(2.6, 1.8), own(new THREE.MeshStandardMaterial({ map: chalkTex, roughness: .9 })), TB[0], 2.1, -6.98); b.castShadow = false;
+  }
+
+  /* ---------------- interiors pass 2026-12-28: set dressing (no colliders moved; everything sits on existing footprints,
+     in the wall bands or overhead) ---------------- */
+  {
+    const K = DR.makeKit(THREE, group, { seed: 41, artSize: 512, litSize: 1024, glowI: 2.4 }); owned.add(K); const P = DR.PAL, at = K.at;
+    // padded bench cushions (navy leather, teal piping), segmented; seat height for SIT stays at .68 (cushion top .72)
+    for (let k = 0; k < 8; k++) { const z = -5.95 + k * 1.37; K.root.box(K.M.satin, P.navy, .54, .05, 1.3, -8.55, .705, z, .02); }
+    for (let k = 0; k < 8; k++) { const x = -7.4 + k * 1.31; K.root.box(K.M.satin, P.navy, 1.24, .05, .54, x, .705, 5.55, .02); }
+    K.root.box(K.M.teal, 0, .01, .012, 11.0, -8.55 + .275, .69, -.5); K.root.box(K.M.teal, 0, 10.4, .012, .01, -2.3, .69, 5.55 - .275);
+    // locker crown: navy fascia with a gold reveal over both runs
+    K.root.box(K.M.satin, P.navyD, .12, .5, 12.98, -9.2 + .06, 3.28, 0, .03); K.root.box(K.M.glow, 0, .02, .015, 12.8, -9.2 + .13, 3.04, 0);
+    K.root.box(K.M.satin, P.navyD, 12.98, .5, .12, -9.2 + 6.48, 3.28, 6.2 - .06, .03); K.root.box(K.M.glow, 0, 12.8, .015, .02, -9.2 + 6.48, 3.04, 6.2 - .13);
+    K.root.box(K.M.paint, 0xe9dfcf, .9, .06, 12.98, -9.6, 3.56, 0); K.root.box(K.M.paint, 0xe9dfcf, 12.98, .06, .9, -2.72, 3.56, 6.6);
+    // north wall behind the physio corner: oak slat panelling with a lit cap
+    DR.panelWall(K, at(6.0, 0, -7.0), 3.4, 3.3, { color: P.oak, gap: P.walnutD, board: .2 });
+    DR.panelWall(K, at(-5.45, 0, -7.0), 7.1, 3.3, { color: 0x2c3a5e, gap: P.navyD, board: .26 });   // fluted navy wall behind the tactics board
+    // east wall: acoustic felt panels above the wainscot (clear of the clock)
+    [[2.6, P.tealD], [4.1, P.sageD], [5.6, P.navy]].forEach(([z, c]) => K.root.box(K.M.paint, c, .06, 1.7, 1.3, 9.97, 2.6, z, .05));
+    // ceiling: round coffer ring over the crest carpet (between the luminaires) with a warm reveal
+    K.root.torus(K.M.satin, P.navyD, 2.9, .09, -1.2, H - .06, .3, Math.PI / 2); K.root.torus(K.M.glow, 0, 2.72, .02, -1.2, H - .1, .3, Math.PI / 2);
+    // tunnel: rubber runner with teal edge lines (flush), lit club-stripe panels above the east handrail
+    K.root.box(K.M.paint, 0x2b303b, 2.4, .012, -7 - TZ1 - 2.5, 0, .006, (-7 + TZ1) / 2 - .4);
+    for (const sx of [-1.25, 1.25]) K.root.box(K.M.teal, 0, .05, .014, -7 - TZ1 - 3, sx, .008, (-7 + TZ1) / 2 - .4);
+    const stripe = K.lit().cell(128, 320, (g, W2, H2) => { const gr = g.createLinearGradient(0, 0, 0, H2); gr.addColorStop(0, '#1b2540'); gr.addColorStop(1, '#0f3f4a'); g.fillStyle = gr; g.fillRect(0, 0, W2, H2);
+      g.fillStyle = '#17c3b2'; g.fillRect(W2 * .18, 0, W2 * .14, H2); g.fillStyle = '#ffc857'; g.fillRect(W2 * .42, 0, W2 * .06, H2); g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(W2 * .58, 0, W2 * .03, H2); });
+    for (const z of [-13.5, -26.5, -33]) { const q = at(2.0, 2.35, z, -Math.PI / 2); q.box(K.M.metal, P.charcoal, .9, 1.9, .06, 0, 0, .03, .02); q.quad(K.lit().m, stripe, .8, 1.8, 0, 0, .065); }
+    K.flush();
   }
 
   /* ---------------- lighting ---------------- */

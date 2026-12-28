@@ -8,6 +8,7 @@ import * as SL from './stadium-layout.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toonify } from './interiors/_toon.js';   // movie pass 2026-12-28: painted animated-film set look (brief section 13)
 import { DOORS } from './interiors/index.js';     // door positions only (read, never changed)
+import * as TR from './interiors/_trees.js';      // interiors + trees pass 2026-12-28: cartoon trees, shrubs, street furniture built in code
 
 let T = null, C = null, A = null;
 const U = { uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uWind: { value: 1 } };
@@ -1207,35 +1208,33 @@ class LodSet {
 const ent = (x, y, z, ry, s, sf) => ({ x, z, m: M4(x, y, z, ry, s, s, s), mf: sf ? M4(x, y, z, ry, sf, sf, sf) : null });
 
 async function buildVegetation(K) {
+  // interiors + trees pass 2026-12-28 (brief 13): the scanned island / jacaranda trees are replaced by code-built cartoon
+  // species (TR.treeGeometry): same positions (and the legacy palm colliders in main.js), one InstancedMesh per species
+  // and LOD level, wind sway + leaf flutter in the vertex shader (off under reduced motion via uWind)
   const R = rngf(31), refs = C.refs, list = [];
   const trunk = refs.parts('palms').find(o => o.isInstancedMesh && o.geometry.type === 'CylinderGeometry');
   if (trunk) { const m = new T.Matrix4(), p = new T.Vector3(); for (let i = 0; i < trunk.count; i++) { trunk.getMatrixAt(i, m); p.setFromMatrixPosition(m); list.push([p.x, p.z]); } }
-  const types = ['island_tree_01', 'island_tree_02', 'island_tree_03'], loaded = await Promise.all(types.map(t => glbParts(`models/${t}.glb`)));
-  const jac = await glbParts('models/jacaranda_tree.glb');
-  const buckets = types.map(() => []), boulevard = [];
-  list.forEach(([x, z], i) => { const k = Math.floor(R() * 3); buckets[k].push([x, z]); K.pits.push([x, z]); });
-  for (const o of [[0, 1], [0, -1], [1, 0], [-1, 0]]) for (let a = -138; a <= 138; a += 17) { const x = o[0] ? o[0] * 148 : a, z = o[1] ? o[1] * 148 : a; (R() < .5 && jac ? boulevard : buckets[Math.floor(R() * 3)]).push([x, z]); K.pits.push([x, z]); }
-  for (let x = -170; x <= 170; x += 21) boulevard.push([x + R() * 4, -204]);
-  const scaleOf = [1.75, 2.1, 2.6];
-  types.forEach((t, k) => {
-    const parts = loaded[k]; if (!parts || !buckets[k].length) return;
-    const near = parts.map(p => ({ geo: p.geo, mat: windPatch(p.mat.clone(), .012) }));
-    const im = capture(parts), ig = impostorGeo(im.W, im.H);
-    const far = [{ geo: ig, mat: patch(windPatch(new T.MeshStandardMaterial({ map: im.tex, alphaTest: .5, side: T.DoubleSide, roughness: .85 }), .012), 'imp', sh => inj(sh, 'f', 'normal_fragment_begin', 'normal=normalize(vNormal);')) }];
-    const es = buckets[k].map(([x, z]) => ent(x, 0, z, R() * 6.28, scaleOf[k] * (.9 + R() * .25)));
-    es.forEach(e => e.mf = e.m);
-    S.lods.push(new LodSet(t, es, near, far, { r: 45, max: 6, cast: true }));
+  // positions: replay the previous random sequence exactly so every tree (and its tree pit) stays where it was
+  const plaza = [], blvd = [], far = [];
+  list.forEach(([x, z]) => { R(); plaza.push([x, z]); K.pits.push([x, z]); });
+  for (const o of [[0, 1], [0, -1], [1, 0], [-1, 0]]) for (let a = -138; a <= 138; a += 17) { const x = o[0] ? o[0] * 148 : a, z = o[1] ? o[1] * 148 : a; if (!(R() < .5)) R(); blvd.push([x, z]); K.pits.push([x, z]); }
+  for (let x = -170; x <= 170; x += 21) far.push([x + R() * 4, -204]);
+  // species mix (own seed): plaza ring + avenues, boulevards, the far street
+  const R2 = rngf(4242), SP = ['round', 'blossom', 'cone', 'column', 'palm'], B = Object.fromEntries(SP.map(k => [k, []]));
+  const pick = w => { const r = R2(); let acc = 0; for (const [k, p] of w) { acc += p; if (r < acc) return k; } return w[w.length - 1][0]; };
+  plaza.forEach(q => B[pick([['round', .42], ['palm', .3], ['column', .16], ['blossom', .12]])].push(q));
+  blvd.forEach(q => B[pick([['blossom', .2], ['round', .5], ['cone', .3]])].push(q));
+  far.forEach(q => B[pick([['cone', .5], ['column', .25], ['round', .25]])].push(q));
+  const SCALE = { round: 1.4, blossom: 1.3, cone: 1.15, column: 1.2, palm: 1.25 };
+  S.treeMat = S.treeMat || TR.treeMaterial(T, U, { amp: 1 });
+  const t = S.tier || 'high', nearMax = t === 'low' ? 6 : t === 'medium' ? 12 : 18;
+  SP.forEach((k, si) => {
+    if (!B[k].length) return;
+    const es = B[k].map(([x, z]) => { const sc = SCALE[k] * (.86 + R2() * .3), w = .9 + R2() * .2, ry = R2() * 6.28; return { x, z, m: M4(x, 0, z, ry, sc * w, sc, sc * w) }; });
+    const near = [{ geo: TR.treeGeometry(T, k, 0, 3 + si), mat: S.treeMat }], farG = [{ geo: TR.treeGeometry(T, k, 1, 3 + si), mat: S.treeMat }];
+    S.lods.push(new LodSet('tree-' + k, es, near, farG, { r: 62, max: nearMax, cast: true }));
   });
-  if (jac && boulevard.length) {
-    const im = capture(jac, 768), ig = impostorGeo(im.W, im.H);
-    const far = [{ geo: ig, mat: patch(windPatch(new T.MeshStandardMaterial({ map: im.tex, alphaTest: .5, side: T.DoubleSide, roughness: .85 }), .006), 'imp', sh => inj(sh, 'f', 'normal_fragment_begin', 'normal=normalize(vNormal);')) }];
-    S.lods.push(new LodSet('jacaranda', boulevard.map(([x, z]) => ent(x, 0, z, R() * 6.28, .42 + R() * .12)), null, far, { r: 0, max: 0, cast: true }));
-    jac.forEach(p => p.geo.dispose());
-  }
-  // shrub hedges in the lawn corners and planting strips (instanced, no shadows)
-  const shrub = null;
-  if (shrub) { const es = []; for (let i = 0; i < 260; i++) { const a = R() * Math.PI * 2, r = 1; let x = (R() * 2 - 1) * 116, z = (R() * 2 - 1) * 116; if ((x / 112) ** 2 + (z / 103) ** 2 < 1.05) continue; es.push(ent(x, 0, z, a, 1.6 + R())); }
-    S.lods.push(new LodSet('shrubs', es, shrub.map(p => ({ geo: p.geo, mat: windPatch(p.mat.clone(), .05) })), null, { r: 70, max: 160, cast: false, noAO: true })); }
+  S.treeCount = SP.reduce((a, k) => a + B[k].length, 0);
 }
 async function buildProps(K) {
   const R = rngf(99), refs = C.refs, areas = refs.areas, nearArea = (x, z, d) => areas.some(a => Math.hypot(a.x - x, a.z - z) < d);
@@ -1246,12 +1245,11 @@ async function buildProps(K) {
   for (const o of [[0, 1], [0, -1], [1, 0], [-1, 0]]) for (let a = -132; a <= 132; a += 24) lamps.push(o[0] ? [o[0] * 145.5, a + 8] : [a + 8, o[1] * 145.5]);
   for (let x = -180; x <= 180; x += 30) lamps.push([x, -209]);
   S.lampPos = lamps;
-  const l1 = await glbParts('models/street_lamp_01.glb');
+  const PR = TR.streetProps(T, RoundedBoxGeometry); S.propM = S.propM || new T.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15 });   // trees pass: painted street furniture
   const lampFar = [];
   { const pole = new T.CylinderGeometry(.09, .14, 6, 8); pole.translate(0, 3, 0); const lan = new T.CylinderGeometry(.32, .18, .7, 6); lan.translate(0, 6.0, 0); const top = new T.ConeGeometry(.4, .4, 6); top.translate(0, 6.55, 0);
     lampFar.push({ geo: mergeGeometries([prep(pole), prep(top)]), mat: S.mats.dark }); lampFar.push({ geo: lan, mat: S.mats.lampGlass }); }
-  let lampNear = null;
-  if (l1) lampNear = l1.map(p => { const n = (p.mat.name || '').toLowerCase(); const m = p.mat.clone(); if (/bulb|glass/.test(n)) { m.emissive = new T.Color(0xffc77a); m.emissiveIntensity = 0; S.flags.lampEmis = (S.flags.lampEmis || []).concat(m); } return { geo: p.geo, mat: m }; });
+  const lampNear = [{ geo: PR.pole, mat: S.propM }, { geo: PR.glass, mat: S.mats.lampGlass }];
   S.lods.push(new LodSet('lamps', lamps.map(([x, z]) => ({ x, z, m: M4(x, 0, z, R() * 6, 1.6, 1.6, 1.6), mf: M4(x, 0, z, 0) })), lampNear, lampFar, { r: 32, max: 3, cast: false, castFar: false }));
   // lamp light pools (additive decals, dusk/night)
   const glowM = new T.ShaderMaterial({ uniforms: { uNight: U.uNight }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
@@ -1260,15 +1258,13 @@ async function buildProps(K) {
   const pg = new T.PlaneGeometry(1, 1); pg.rotateX(-Math.PI / 2);
   const glow = new T.InstancedMesh(pg, glowM, lamps.length); lamps.forEach(([x, z], i) => glow.setMatrixAt(i, M4(x, .12, z, 0, 15, 1, 15))); glow.userData.noAO = true; glow.name = 'world-lamp-pools'; glow.renderOrder = 2; glow.computeBoundingSphere(); C.scene.add(glow); S.glow = glow;
   // wall lanterns by the shopfronts
-  const l2 = await glbParts('models/street_lamp_02.glb');
-  if (l2 && K.lanterns.length) S.lods.push(new LodSet('lanterns', K.lanterns.map(q => ({ x: q.x, z: q.z, m: M4(q.x, q.y, q.z, q.ry, 1.3, 1.3, 1.3) })), l2.map(p => { const m = p.mat.clone(); if (/bulb|glass/i.test(p.mat.name || '')) { m.emissive = new T.Color(0xffc77a); S.flags.lampEmis = (S.flags.lampEmis || []).concat(m); } return { geo: p.geo, mat: m }; }), null, { r: 30, max: 4, cast: false }));
+  if (K.lanterns.length) S.lods.push(new LodSet('lanterns', K.lanterns.map(q => ({ x: q.x, z: q.z, m: M4(q.x, q.y, q.z, q.ry, 1.3, 1.3, 1.3) })), [{ geo: PR.wall, mat: S.propM }, { geo: PR.wallGlass, mat: S.mats.lampGlass }], null, { r: 30, max: 6, cast: false }));
   // benches + bins on the plaza ring, facing the stadium
   const benches = [], bins = [];
   for (let a = 5; a < 360; a += 15) { const r = a * Math.PI / 180, x = Math.cos(r) * 92, z = Math.sin(r) * 84; if (nearArea(x, z, 10) || Math.abs(x) < 14 && z > 0) continue; const ry = Math.atan2(-x, -z) + Math.PI; benches.push({ x, z, m: M4(x, 0, z, ry, 1.25, 1.25, 1.25) }); if (benches.length % 2) bins.push({ x: x + Math.cos(r + 1.57) * 2.2, z: z + Math.sin(r + 1.57) * 2.2, m: M4(x + Math.cos(r + 1.57) * 2.2, 0, z + Math.sin(r + 1.57) * 2.2, 0, 1.3, 1.3, 1.3) }); }
-  const bench = await glbParts('models/modular_street_seating.glb', o => /^(legs_double|seat|seat_back|back_support_r|back_support_l|arm_rest_01|arm_rest_02)$/.test(o.name));
-  if (bench) { bench.forEach(p => { p.geo.computeBoundingBox(); }); S.lods.push(new LodSet('benches', benches, bench.map(p => ({ geo: p.geo, mat: p.mat })), null, { r: 50, max: 14, cast: false })); }
-  const bin = await glbParts('models/metal_trash_can.glb', o => !/rust/i.test(o.name));
-  if (bin) { const c = new T.Box3(); bin.forEach(p => { p.geo.computeBoundingBox(); c.union(p.geo.boundingBox); }); const cx = (c.min.x + c.max.x) / 2; bin.forEach(p => p.geo.translate(-cx, 0, 0)); S.lods.push(new LodSet('bins', bins, bin.map(p => ({ geo: p.geo, mat: p.mat })), null, { r: 45, max: 10, cast: false })); }
+  PR.bench.rotateY(Math.PI);   // seat front toward the stadium (the old model's facing)
+  S.lods.push(new LodSet('benches', benches.map(e => ({ x: e.x, z: e.z, m: e.m.clone().multiply(M4(0, 0, 0, 0, .8, .8, .8)) })), [{ geo: PR.bench, mat: S.propM }], null, { r: 70, max: 24, cast: false }));
+  S.lods.push(new LodSet('bins', bins.map(e => ({ x: e.x, z: e.z, m: M4(e.x, 0, e.z, 0, 1.05, 1.05, 1.05) })), [{ geo: PR.bin, mat: S.propM }], null, { r: 60, max: 14, cast: false }));
   // hydrants, manholes, barriers, pots, planters
   const hyd = await glbParts('models/fire_hydrant.glb', o => !/aged/i.test(o.name) && !/chain/i.test(o.name));
   if (hyd) { const c = new T.Box3(); hyd.forEach(p => { p.geo.computeBoundingBox(); c.union(p.geo.boundingBox); }); hyd.forEach(p => p.geo.translate(-(c.min.x + c.max.x) / 2, 0, 0)); const es = [];
@@ -1280,11 +1276,12 @@ async function buildProps(K) {
   const bar = await glbParts('models/concrete_road_barrier.glb');
   if (bar) { const es = []; for (let x = 87; x <= 118; x += 1.7) es.push({ x, z: 45.2, m: M4(x, 0, 45.2, 0, 1.25, 1.25, 1.25) }); for (let z = 112; z <= 118; z += 1.7) es.push({ x: -141, z, m: M4(-141, 0, z, Math.PI / 2, 1.25, 1.25, 1.25) });
     S.lods.push(new LodSet('barriers', es, bar.map(p => ({ geo: p.geo, mat: p.mat })), null, { r: 40, max: 8, cast: false })); }
-  const pot = await glbParts('models/potted_plant_01.glb');
-  if (pot && K.pots.length) S.lods.push(new LodSet('pots', K.pots.map(q => ({ x: q.x, z: q.z, m: M4(q.x, 0, q.z, q.ry, 1.6, 1.6, 1.6) })), pot.map(p => ({ geo: p.geo, mat: windPatch(p.mat.clone(), .03) })), null, { r: 40, max: 12, cast: false }));
-  const pl = await glbParts('models/planter_box_01.glb');
-  if (pl) { const es = []; for (const z of [57, 67.5]) for (const x of [-46, -12, 27, 33]) es.push({ x, z, m: M4(x, 0, z, 0, 1.8, 1.8, 1.8) }); for (const x of [-8.5, 8.5]) for (const z of [56, 60, 64]) es.push({ x, z, m: M4(x, 0, z, Math.PI / 2, 1.8, 1.8, 1.8) });
-    S.lods.push(new LodSet('planters', es, pl.map(p => ({ geo: p.geo, mat: p.mat })), null, { r: 45, max: 14, cast: false })); }
+  // pots and planters: painted terracotta / stucco with cartoon shrubs (shared tree material: sways with the trees)
+  const shrubPot = TR.treeGeometry(T, 'shrub', 1, 9); shrubPot.scale(.62, .62, .62); shrubPot.translate(0, .38, 0);
+  if (K.pots.length) S.lods.push(new LodSet('pots', K.pots.map(q => ({ x: q.x, z: q.z, m: M4(q.x, 0, q.z, q.ry, 1.25, 1.25, 1.25) })), [{ geo: PR.pot, mat: S.propM }, { geo: shrubPot, mat: S.treeMat }], null, { r: 50, max: 40, cast: false }));
+  const shrubBox = mergeGeometries([-.48, 0, .48].map((x, i) => { const g = TR.treeGeometry(T, 'shrub', 1, 11 + i); g.scale(.55, .5 + i % 2 * .12, .5); g.translate(x, .5, 0); return g; }), false);
+  { const es = []; for (const z of [57, 67.5]) for (const x of [-46, -12, 27, 33]) es.push({ x, z, m: M4(x, 0, z, 0, 1.35, 1.35, 1.35) }); for (const x of [-8.5, 8.5]) for (const z of [56, 60, 64]) es.push({ x, z, m: M4(x, 0, z, Math.PI / 2, 1.35, 1.35, 1.35) });
+    S.lods.push(new LodSet('planters', es, [{ geo: PR.planter, mat: S.propM }, { geo: shrubBox, mat: S.treeMat }], null, { r: 60, max: 14, cast: false })); }
 }
 
 /* ---------------- main build ---------------- */

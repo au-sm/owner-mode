@@ -121,3 +121,67 @@ Nothing in main.js, index.html, render.js or cameras.js is required for the new 
    Alternatively, keep the order and exit before the next door (`if __game.interiors.active: __game.interiors.exit()` plus a wait) everywhere except the last room.
 2. **render.js, stylized grade (cameras TODO 3):** the world now relies on it for its final saturation and ink lines. Without the grade the cartoon set reads a little pale under AgX. With `outline` on, the painted building creases (piers, crowns, canopies) pick up the tinted ink line. No extra hook is needed.
 3. **Optional, main.js:** the store door at (46, 72) and the box-office windows are visual only (not enterable). No trigger is wanted unless the user asks.
+
+## Interiors + trees pass 2026-12-28: sophisticated stylized rooms, cartoon trees (environment artist)
+User direction: "make cartoon style, but make all the buildings and facilities to be sophisticated". The previous pass did the exteriors; this one does the interiors and replaces the last photoreal elements (scanned trees, shrubs and street furniture). The art rules are in design/brief.md section 13.
+Backup: `src_backup_pre_interiors_trees/` (the whole src folder). Shots: `shots/movie/interiors/{before,after}/` and `shots/movie/interiors/compare_*.jpg`.
+
+### New shared modules
+- **`src/interiors/_dress.js`: set-dresser kit.** `makeKit(THREE, group, o)` returns shared vertex-coloured materials: paint (matte), satin (lacquer, leather, fabric), metal (painted brass or steel), glass, glow (warm practicals), teal (club accent light) and shade (lit opal or fabric shades). It also has two canvas atlases: art (rugs, paintings, book spines; flagged `userData.toon` so their painted colours are kept) and lit (signage, emissive).
+  - Everything is merged per material in `kit.flush()`, so a room's kit costs about 7 draws.
+  - Builders, all in a local frame that faces +z: `sofa`, `armchair`, `chair`, `stool`, `coffeeTable`, `sideTable`, `execDesk`, `credenza`, `shelving` (lit shelves, book spines, objects), `plant` (fig, palm, snake, round), `rug` (painted; long runners are tiled seamlessly), `artwork` (framed painting with a picture light), `pendant` (drum, globe, cone, dome), `sconce`, `cove`, `counter`, `panelWall` (fluted boards, shadow gaps, lit cap) and `plate` (lit sign).
+  - The kit adds no triggers and no colliders.
+- **`src/interiors/_trees.js`: cartoon trees, shrubs and street furniture built in code.**
+  - `treeGeometry(T, species, lod, seed)` builds 5 species plus a shrub: round (broadleaf), blossom (dusty rose), cone (scalloped conifer tiers), column (cypress or poplar) and palm (ringed curved trunk, continuous V-folded serrated frond ribbons, coconuts). Each has 2 LODs.
+  - Canopy blob normals are blended 62 % toward the canopy ellipsoid, so the `_toon.js` key ramp shades the crown as one soft form. Vertex colours run from a cool navy-green underside to a warm sunlit crown, with jitter per blob.
+  - `treeMaterial(T, U)` is one material for all species. It has a height-weighted wind sway, a leaf flutter on `aLeaf`, and a per-instance hue jitter from the instance position. It uses world.js `uTime` and `uWind`, and `uWind` is 0 under reduced motion.
+  - `streetProps()` builds the bench (navy cast frames, oak slats), the bin (teal drum, gold band, navy lid), the street lamp (stone plinth, fluted navy pole, gold collars, lantern cage; glass = the shared `lampGlass`, lit at night), the wall lantern, the planter (stucco with a terracotta band) and the pot.
+
+### What changed
+- **Owner office** (`owner-office.js`): the scanned Poly Haven furniture is replaced by kit pieces on the same footprints. These are the desk, banker's lamp, desk plant, sofa, 2 armchairs, coffee table, credenza styling where the TV stood, the lit bookshelf (instanced books removed), 2 window plants, 2 drum pendants over the desk, and 4 upholstered meeting chairs.
+  - New dressing: painted rugs (a navy medallion rug in the lounge, a cream lattice rug at the desk), a lounge ceiling coffer (walnut frame, oak slats, warm cove), and a walnut wainscot with a brass dado either side of the door.
+  - Also new: sconces, a lit club-name sign over the door, a painting with a picture light over the bar cart, and a dome pendant over the coffee table.
+  - Trophy cabinet: navy suede back, lit shelf edges, fluted walnut base, brass pulls.
+  - Finishes are never black: ink navy replaces black, the leather is cognac, and the bronze is painted, not near black.
+  - The kit practicals follow the room's time of day (`applyTOD`).
+- **Office NPC fix:**
+  - The fix is in `_life.js`. It reads a new `room.lifeAvoid` list of world boxes. People never spawn in, path through or stop in those boxes.
+  - The office sets one box from x 1.9 to the east wall and from the glass to z -0.3 (local). That box is the window camera's sight line.
+  - Measured with the scratch harness: 3 room loads x 60 samples x every NPC.
+- **VIP suites** (`suites.js`): the scanned sofa, coffee table, lounge chair, ottoman, TV, bar chair, ceiling lamp and corridor plants are replaced by kit pieces on the same colliders. There is one kit per open suite inside its detail group, so the existing cull hides it with the suite.
+  - Per-finish palettes: oak / sand, stone / sage, club teal / gold, navy / gold.
+  - New dressing: rugs, a tufted ottoman, a globe or dome pendant, a credenza vase with stems, art on the corridor-side wall, sconces at the TV, an oak slatted ceiling raft and a fluted counter front.
+  - Corridor: a seamless runner rug, oak beams with warm under-strips between the downlights, 4 sconces between the paintings and 2 plants.
+- **Locker room + tunnel** (`locker-room.js`): segmented navy leather bench cushions with teal piping. The cushion top is .72; the SIT seat height stays .68.
+  - Walls: a navy locker crown fascia with a gold reveal over both runs, fluted navy panelling behind the tactics board, oak slat panelling with a lit cap behind the physio corner, and acoustic felt panels on the east wall.
+  - Ceiling: a round coffer ring with a warm reveal over the crest carpet.
+  - Tunnel: a rubber runner with teal edge lines and 3 lit club-stripe panels above the handrail.
+- **Media center** (`media-center.js`):
+  - Finishes are never black: a painted navy ceiling deck, charcoal-navy metal, navy-blue upholstery.
+  - Walls: 3 framed paintings with picture lights over the camera riser, sconces either side of the live TV, a felt band on the east wall, and oak fluted panels either side of the booth glass.
+  - Room: plants at the stage corners (outside the walkable line), and a centre-aisle runner rug on the camera line.
+  - Booth: a fluted oak desk front, oak frames round the felt panels, sconces, a desk plant and a warm under-desk strip.
+- **Concourse concessions** (`stadium-interior.js`): fluted counter fronts in a deeper brand tone, an oak lip under the stainless top, and a projecting brand canopy with a cream nose and a warm soffit strip over each counter.
+  - Also: a muted inlaid queue mat (cream border), brass pendant shades, ink-navy toe kicks and lintels (they were near black), and warm glazed back-wall tiles.
+  - The counter solids and queue rails are unchanged.
+- **Trees and street furniture** (`world.js` `buildVegetation`, `buildProps`):
+  - All scanned trees (island_tree_01-03, jacaranda) are replaced by the code-built species. The previous random sequence is replayed, so every tree and tree pit keeps its exact position. The legacy palm colliders in main.js are untouched.
+  - Species mix: plaza ring and avenues are round 42 %, palm 30 %, column 16 %, blossom 12 %. The boulevards are round 50 %, cone 30 %, blossom 20 %. The far street is cone 50 %, column 25 %, round 25 %.
+  - Draw cost: one InstancedMesh per species and LOD, near radius 62 u with up to 18 near trees on High (12 on Medium, 6 on Low). Trees cast shadows.
+  - Benches, bins, street lamps (near LOD), wall lanterns, pots and planters are code-built. Pots and planters use cartoon shrubs that sway with the trees.
+  - World no longer loads island_tree_01-03, jacaranda_tree, street_lamp_01/02, modular_street_seating, metal_trash_can, potted_plant_01 or planter_box_01. The office and suites no longer load their scanned furniture (the locker-room chalkboard, the media-center projector screen and Camera_01 stay). Hydrants, manholes and road barriers stay (toonified, small).
+
+### Untouched
+- Every trigger, seat, collider, camera, bound, exit and NPC spot, and all walkable layouts. Dressing sits on existing collider footprints, in the 0.35 u wall bands outside the bounds, overhead, or flush with the floor (rugs are 3 cm).
+- The golf cart, the no-sun default, gameplay, text, economy and the ad canvases.
+- main.js, render.js, cameras.js, characters.js and index.html.
+
+### Requested assets (not downloaded)
+- Optional: a CC0 hand-painted foliage/brush texture (256 px tileable) to add leaf-cluster breakup inside the tree canopies and on the interior fabrics.
+- Optional: a stylized CC0 hydrant/barrier set (these two scans are the last photo-scanned street props, small on screen).
+
+### Verification (2026-12-28)
+- Perf, High, DPR 2, GPU-bound, 20 matched poses: mean fps 58.5 before, 60.4 after. Worst pose is suites counter at 60.0 -> 56.4 (-6%). Plaza and street poses gain 3-11% fps with 1.35M -> 1.06M tris on plaza_trees_a. Calls range from -28 to +49 per pose (concourse_b 381 -> 430).
+- Office NPC in the window camera: 17/360 samples before, 0/360 after (room.lifeAvoid).
+- smoke.py PASS: 4/4 rooms, 0 console errors and 0 warnings. smoke2.py passed 3 of 5 runs with 0 errors. The other 2 runs timed out at a door because the KeyE press was ignored. The baseline build shows the same flake, so it is a pre-existing test issue. TODO for integrator: tools/smoke2.py should retry E or call interiors.enter directly.
+- Known: tree shadows do not sway (no customDepthMaterial); the post-process ink draws faint crease lines between canopy blobs.
