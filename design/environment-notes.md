@@ -185,3 +185,75 @@ Backup: `src_backup_pre_interiors_trees/` (the whole src folder). Shots: `shots/
 - Office NPC in the window camera: 17/360 samples before, 0/360 after (room.lifeAvoid).
 - smoke.py PASS: 4/4 rooms, 0 console errors and 0 warnings. smoke2.py passed 3 of 5 runs with 0 errors. The other 2 runs timed out at a door because the KeyE press was ignored. The baseline build shows the same flake, so it is a pre-existing test issue. TODO for integrator: tools/smoke2.py should retry E or call interiors.enter directly.
 - Known: tree shadows do not sway (no customDepthMaterial); the post-process ink draws faint crease lines between canopy blobs.
+
+## Architecture pass 2026-12-28: structure for the venue and the buildings, cute toy treatment (environment artist)
+User direction: "make sure better and sophisticated structure now in the buildings and inside the venue". Mid-pass, the coordinator relayed two more user orders. The outlines are gone (render.js), so no ink lines get added. The style moves to a cuter, toy-like world, kept original. The rules are in design/brief.md section 14 (new, updates section 13).
+- Backup: `src_backup_pre_architecture/` (the whole src folder plus the previous environment-notes.md).
+- Shots: `shots/movie/arch/{before,after}/` (matched poses, capture seed 7, High, 1440x900, tiers 3, TOD nosun; `bowl_night` = night) and `shots/movie/arch/compare_*.jpg`. Tier-0 checks are in `shots/movie/arch/{before,after}_tier0/` (`compare_5_tier0.jpg`).
+
+### What changed
+- **Roof (world.js `buildArch`, all in `world-roof`, so it rides with the tier offset):**
+  - 50 primary cantilever trusses (52 minus the south-gap pair, kept clear of the broadcast gantry and intro crane). Each has cream chords (top under the skin; the bottom deepens from 0.3 m at the tip to 2.4 m at the facade bearing), gold verticals and alternating diagonals, and a rounded bearing knuckle on a new compression ring beam over the facade line.
+  - Purlin rings at k .25/.49/.73/.97.
+  - A translucent skylight band (painted polycarbonate, panel joints, soft day glow; inner ring k .14 to .5).
+  - A chunky bevelled fascia with a gutter upstand, a teal underside line and an LED ribbon on its face.
+  - A floodlight gantry: catwalk plus toe board under the fascia and 81 instanced lamp heads (lenses use `M.flood`, so they bloom at night with the existing flood switch).
+  - Tension masts on the roof crown with stays to the inner edge and back span, gold finials and waving flags.
+  - A back-span crown band (the facade's top layer) with porthole roundels and gold and teal lines.
+  - The old 1.4 m plate beams are removed (replaced by the trusses); the top rafters stay.
+- **Facade (exterior):**
+  - 21 coral structural ribs with cream inlays, leaning from the ground (inside the facade collision band k 1.13–1.19) up into the crown, with cream plinth shoes. They skip the gates, lift bridges, door portals, corner stair towers and the south gap.
+  - Fins within 1.3 m of a rib are hidden.
+  - Pennant bunting (instanced, sways) under the canopy nose at y 4.8–5.5, above head and follow-camera height, skipped at gates and bridges.
+- **Stands:**
+  - A glazed hospitality band over the lower-tier deck: painted suite glazing (`CURTAIN_GLSL` full grid) from 10.0 to 13.1, a bevelled soffit ledge and an LED ribbon at 13.6–14.3. Everything is flush: the deck stays walkable.
+  - A second suite band rides with the roof (18.2–20.9 relative), so it shows above the highest built tier at every tier count.
+  - Press box on the north halfway line under the scoreboard: navy frame, raked glazing, a desk line with 14 warm lamps.
+  - Upper tiers 2 and 3 get bevelled fascias with animated LED ribbons. Tier 1 keeps the ad canvas ribbon untouched.
+  - Front vomitory mouths get teal headers, cream jambs and LED strips; the existing aisle handrails stay.
+  - Two corner video screens (SW and SE) hang from the roof, showing animated club graphics with no text.
+  - Waving corner flags.
+  - The LED ribbons and screens are one ShaderMaterial each (`ledMaterial`): chevrons, colour waves and dot marquees in teal, gold, coral, sky and mint on navy. Night is brighter (bloom). Under reduced motion they are frozen.
+- **Pitch level:**
+  - Dugouts: bevelled curved teal canopy shells with cream ribs, a navy back wall, a gold header, and 9 coral/teal bucket seats each. The footprint is the same 7 x 2.2 m.
+  - Players' tunnel: the old half-tube was rotated below the ground (never visible). It is replaced by a ribbed telescopic teal canopy behind the ad-board line (z 26.3 to 32, x within 2.5 of the centreline). The canopy has a framed cream and gold portal, a navy header with an LED strip, a lit ceiling strip, wall washers and a runner. It stays clear of `tunnel-walkout` (-2, 1.6, 25.5) and the intro end pose (-2, 1.7, 23.4).
+- **Concourse (stadium-interior.js):**
+  - Flared cream capitals, teal bases (inside the 0.34 collider) and gold rings on the columns.
+  - Downstand beams from each column head to the facade under the upper concourse slab. The bottom is at 3.95, 0.30 under `MEZZ_UNDER`, matching the camera clamp.
+  - A continuous lit bulkhead along the k .74 light line.
+  - Radial floor expansion joints every 4.5 m, and a cream inlay band with a teal walking stripe.
+  - Lit wall-mounted section panels with gold arrows either side of each front vomitory.
+- **Office towers (world.js `building`, ring 1 with podiums, 20 lots):**
+  - The podium street face is cut (`walls(..., {cut})`) for a glazed lobby: stone floor with joints, lit ceiling coves, 3 globe pendants, a coloured back wall with a lit logo plate, an oak reception desk with a stone top and kick light, 2 lift doors with bronze frames, planters with round bushes and 2 stools.
+  - The lobby has see-through glass (`M.lobbyGlass`, the one new draw), navy mullions, a transom, a double door with push bars, and a bevelled cantilever canopy with a gold nose and 4 downlights.
+  - Massing: the tower is set back 1.2–2.8 m from the podium (a podium roof terrace with a timber deck, glass rail, planters and striped umbrellas). Towers over 40 m have a 60 % chance of a second setback at 55–70 % height, with its own cornice and terrace.
+  - Variety comes from a per-building RNG (`rngf(seed)`), separate from the lot RNG, so the lot sequence and every footprint are unchanged.
+- **Cute toy treatment (brief section 14):**
+  - Brighter STUCCO and OFFICE_PAL palettes (same array lengths, same RNG draws) and warmer facade fins.
+  - `toonify` gets `sat` (1.14) and `gloss` (0.14, a soft toy-plastic highlight). The pitch opts out (`sat: 1, gloss: 0`).
+- `world` now exposes `offices` (lot list) for tests and shot planning.
+
+### Untouched
+- Walkable floors, floor heights, collision, `stadium-layout.js` (no edits), stairs, lifts, escalators, seats, triggers, doors, NPC spots and cameras.js. The new solids are overhead, flush, inside existing solids, or inside the facade band; none are added to `layout` (no physics or camera-collider change).
+- Camera paths, checked by render (tier 0 and tier 3): the broadcast gantry (0, 22, 37), both behind-goal cameras, the intro keys (-12, 42, 5), (-7, 4.5, 21) and (-2, 1.7, 23.4), crowd-north and tunnel-walkout all frame the same, with no new geometry near the lens. The white slab under the (-12, 42, 5) key is the legacy retractable roof panel, the same as before.
+- Ad text and canvases, the golf cart, the no-sun default, gameplay, text and economy. The people files belong to the other agent; no NPC spots need moving.
+
+### Budgets / verification (2026-12-28)
+- **Perf, High, 1440x900:** 14 matched poses (the shot list). Before = the current src with only my 3 files reverted, because other agents changed characters/render/people during this pass. Both builds ran in one browser, interleaved pose by pose; each figure is the best of 3x20-frame batches over 3 rounds, GPU-synced (readPixels).
+  - Mean **65.8 -> 61.4 fps (-6.7 %)**.
+  - The per-pose spread is -17 % (roof_under) to +16 % (vomitory). Another agent's Chromium shared the GPU, so per-pose noise is about +-15 % and only the mean is meaningful.
+  - Draw calls (all passes) range from -52 to +45 per pose. Triangles (all passes) rise +0.26M to +0.63M per pose, about +0.1M real (shadow cascades and GTAO count everything again).
+  - Kept cheap: plain-box truss chords, open 6-sided webs that cast no shadow, seg-1 bevels on small parts, and merged batches. All static ribbons share one draw; roof truss, ledge and screen frames share one.
+  - New draws: roof-truss, roof-webs, roof-cables, roof-ribbon, roof-skylight, roof-flags, suite-band-upper, gantry lamps and lenses (2 instanced), corner-screens, arch-ribbons, corner-flags, bunting (instanced), upper-ribbon x3 and lobbyGlass.
+- smoke.py PASS: 4/4 rooms, full match to the report, 0 errors, 0 warnings. High walk 68.1 fps, drone 74.6, match 69.7.
+- smoke2.py: run 1 entered 4/4 rooms with 1 REQFAIL (a connection reset on the test's own in-process server for a texture). Run 2 entered 4/4 rooms, then hit the known door-E flake in the tier loop. Run 3 PASS, with 0 errors and 0 warnings.
+- Reduced motion: flags and pennants use `uWind` (0 under reduced motion), and the LED material freezes its clock (`uRM`).
+
+### Requested assets (not downloaded)
+- Optional: a CC0 stylized (toy) stadium seat model to replace the procedural seat card. It would add a rounded shell and visible armrests at close range.
+- Optional: a CC0 painted LED-panel pixel mask (64 px tileable) for the ribbons and corner screens (the dot matrix is procedural now).
+
+### INTEGRATOR TODO (architecture pass)
+1. Nothing in main.js, cameras.js, render.js or index.html is required.
+2. Optional: `tools/smoke2.py` tier loop (line 70). Press E twice or call `__game.interiors.enter('owner-office')` to remove the door-E flake.
+3. Optional (pre-existing, not touched): the legacy retractable roof panels (`refs.roofPanels`) are the flat white slabs seen from the intro key (-12, 42, 5). The game drives them, so I left them as they are.

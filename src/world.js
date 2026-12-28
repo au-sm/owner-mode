@@ -167,7 +167,7 @@ function makeMaterials() {
   M.dark = P('Metal032', { color: 0x2a2e34, roughness: .6, metalness: .7, worldUV: 3, vertexColors: true });
   M.steel.userData.ready.then(() => M.steel.color.setHex(0xe4e8ec)); M.dark.userData.ready.then(() => M.dark.color.setHex(0x30343a));
   M.accent = new T.MeshStandardMaterial({ color: 0x17c3b2, roughness: .35, metalness: .4, emissive: 0x17c3b2, emissiveIntensity: .05, vertexColors: true });
-  M.fin = new T.MeshPhysicalMaterial({ color: 0xf1efe9, roughness: .28, metalness: .35, clearcoat: .5 });
+  M.fin = new T.MeshPhysicalMaterial({ color: 0xfff4dc, roughness: .28, metalness: .35, clearcoat: .5 });
   M.white = new T.MeshStandardMaterial({ color: 0xf6f6f3, roughness: .3, metalness: .2, vertexColors: true });
   // facades with procedural windows, shutters, sills, shopfronts and interior-mapped rooms (stucco + brick)
   const facade = (name, key, o) => patch(P(name, o), key, sh => {
@@ -273,6 +273,7 @@ function makeMaterials() {
     const rg = g.createLinearGradient(0, 0, w, h); rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(.45, 'rgba(255,255,255,.22)'); rg.addColorStop(.55, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, h); }), true);
   M.doorGlass = new T.MeshStandardMaterial({ color: 0x1d2a30, map: lobby, emissive: 0xffffff, emissiveMap: lobby, emissiveIntensity: .32, roughness: .08, metalness: .25 });
   M.dress = makeDress();
+  M.lobbyGlass = new T.MeshPhysicalMaterial({ color: 0xd8ecf4, roughness: .05, metalness: 0, transparent: true, opacity: .2, depthWrite: false, clearcoat: 1, envMapIntensity: 1.1, side: T.DoubleSide });   // architecture pass: see-through lobby glass
   M.shrub = new T.MeshStandardMaterial({ color: 0x5d8c4c, roughness: .9, flatShading: true });
   M.sea = patch(A.worldMaterial(new T.MeshStandardMaterial({ color: 0x1a4652, roughness: .07, metalness: 0 }), { scale: 0 }), 'sea', sh => {
     useU(sh, ['uTime']); inj(sh, 'f', 'common', 'uniform float uTime;' + GLSL_N);
@@ -484,11 +485,14 @@ function walls(B, x0, z0, x1, z1, y0, y1, o = {}) {
     const shop = o.shop === 'all' || (o.shop && o.shop[0] === f.n[0] && o.shop[1] === f.n[1]) ? 1 : 0;
     const nF = o.floors ?? Math.round(y1 / fh);
     const fac = o.noWin ? [0, 0, 0, 0] : [fh, bw, o.seed || 0, o.facW ?? (shop + 2 * nF)];
-    const pos = [], uv = [], u0 = -pad / bw, u1 = (len - pad) / bw;
-    const a = [f.p0[0], y0, f.p0[1]], b = [f.p1[0], y0, f.p1[1]], c = [f.p1[0], y1, f.p1[1]], d = [f.p0[0], y1, f.p0[1]];
-    pos.push(...a, ...b, ...c, ...a, ...c, ...d); uv.push(u0, nb, u1, nb, u1, nb, u0, nb, u1, nb, u0, nb);
+    const pos = [], uv = [], tx = (f.p1[0] - f.p0[0]) / len, tz = (f.p1[1] - f.p0[1]) / len;
+    const quad = (sa, sb, ya, yb) => { const ua = (sa - pad) / bw, ub = (sb - pad) / bw, A = [f.p0[0] + tx * sa, f.p0[1] + tz * sa], B = [f.p0[0] + tx * sb, f.p0[1] + tz * sb];
+      pos.push(A[0], ya, A[1], B[0], ya, B[1], B[0], yb, B[1], A[0], ya, A[1], B[0], yb, B[1], A[0], yb, A[1]); uv.push(ua, nb, ub, nb, ub, nb, ua, nb, ub, nb, ua, nb); };
+    const cut = o.cut && o.cut.n[0] === f.n[0] && o.cut.n[1] === f.n[1] ? o.cut : null;   // architecture pass: lobby opening
+    if (cut) { const ca = (len - cut.w) / 2, cb = (len + cut.w) / 2; quad(0, ca, y0, y1); quad(cb, len, y0, y1); if (cut.top < y1) quad(ca, cb, cut.top, y1); f.cutA = ca; f.cutB = cb; }
+    else quad(0, len, y0, y1);
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-    const nn = []; for (let i = 0; i < 6; i++) nn.push(f.n[0], 0, f.n[1]); g.setAttribute('normal', new T.Float32BufferAttribute(nn, 3));
+    const nn = []; for (let i = 0; i < pos.length / 3; i++) nn.push(f.n[0], 0, f.n[1]); g.setAttribute('normal', new T.Float32BufferAttribute(nn, 3));
     B.add(g, null, o.color, fac); out.push({ f, len, nb, bw, pad, shop, nF });
   }
   return out;
@@ -505,18 +509,35 @@ function hipRoof(B, x0, z0, x1, z1, y, col) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); B.add(g, null, col);
 }
 // movie pass: richer, tasteful painted palette (sand, terracotta, cream, ochre, blush, chalk, butter, sage, rust, powder blue)
-const STUCCO = [0xe9cfa3, 0xd9835f, 0xf1e4cb, 0xe5b25d, 0xe7bfae, 0xf4efe6, 0xf0d791, 0xb4c7b2, 0xc97f63, 0xa9bfd0];
-const OFFICE_PAL = [0xd8c8ae, 0x9fb2a4, 0x62778c, 0xc4906f, 0xeee5d3, 0x34445c, 0xb59f7a, 0x8c6f5e];
+// brief section 14 (cute toy style): sunny yellow, sky blue, mint, coral, cream, grass green, peach, lilac, butter, chalk
+// (same lengths as before, so the seeded lot sequence and every footprint are unchanged)
+const STUCCO = [0xffd76a, 0x8fd0f5, 0x9fe6c4, 0xff9a82, 0xfff1d6, 0xa9dc84, 0xffc49a, 0xc9b8f0, 0xffe9a0, 0xfaf5ea];
+const OFFICE_PAL = [0x7cc0ea, 0x7fd6b4, 0xf6cf5a, 0xf59a80, 0xf3ead6, 0x4a6a9e, 0xb5a4e6, 0x4fc3b5];
 // a full building: walls + cornice + parapet + roof + rooftop clutter + balconies + shopfront awnings/signs
 function building(K, r, o) {
-  const { x0, z0, x1, z1 } = r, R = o.rng, style = o.style, H = o.floors * 4, seed = R() * 10;
+  let { x0, z0, x1, z1 } = r; const R = o.rng, style = o.style, H = o.floors * 4, seed = R() * 10;
   const isOff = style.startsWith('office');
+  if (isOff) (S.offices || (S.offices = [])).push({ ...r, H, podium: !!o.podium, detail: o.detail, shop: o.shop });
   const tint = style === 'stucco' ? new T.Color(STUCCO[Math.floor(R() * STUCCO.length)]) : style === 'brick' ? new T.Color(0xffffff).multiplyScalar(.85 + R() * .2) : new T.Color(OFFICE_PAL[Math.floor(R() * OFFICE_PAL.length)]);
   const WB = isOff ? K.curtain : K[style];
   let y0 = 0;
-  if (isOff && o.podium) { walls(K.stucco, x0, z0, x1, z1, 0, 4.4, { fh: 4.4, floors: 1, seed, shop: o.shop || 'all', color: 0xd9c9ae, bay: 4 }); K.trim.box(x1 - x0 + .6, .5, z1 - z0 + .6, (x0 + x1) / 2, 4.55, (z0 + z1) / 2, 0, 0xd9d2c4); y0 = 4.4; }
-  const fl = walls(WB, x0, z0, x1, z1, y0, H, isOff ? { fh: 4, seed, color: tint, bay: 2.6 + R() * 1.8, facW: y0 } : { fh: 4, seed, shop: o.shop, color: tint, bay: style === 'brick' ? 3.0 : 3.4 });
-  if (isOff) officeDress(K, r, H, y0, seed, tint, R, o.detail);
+  let y2 = 0, rU = null;
+  if (isOff && o.podium) {
+    // architecture pass: podium with a glazed street lobby, tower set back above it (separate RNG: lot sequence unchanged)
+    const R2 = rngf(Math.floor(seed * 1e5) + 77), lw = Math.min(11, Math.max(7, (Array.isArray(o.shop) && o.shop[0] ? z1 - z0 : x1 - x0) * .42));
+    const pw = walls(K.stucco, x0, z0, x1, z1, 0, 4.4, { fh: 4.4, floors: 1, seed, shop: o.shop || 'all', color: 0xf1e4cb, bay: 4, cut: Array.isArray(o.shop) ? { n: o.shop, w: lw, top: 4.0 } : null });
+    K.trim.rbox(x1 - x0 + .7, .5, z1 - z0 + .7, .2, (x0 + x1) / 2, 4.6, (z0 + z1) / 2, 0, 0xf4efe6, 1);
+    const F = pw.find(q => q.f.cutA !== undefined); if (F) lobby(K, F, lw, seed, R2);
+    const sb = 1.2 + R2() * 1.6, w0 = x1 - x0, d0 = z1 - z0;
+    if (w0 > 12 && d0 > 12) { terrace(K, { x0, z0, x1, z1 }, sb, R2); x0 += sb; z0 += sb; x1 -= sb; z1 -= sb; }
+    y0 = 4.4;
+    if (H > 40 && R2() < .6) { y2 = 4.4 + Math.round((H - 4.4) * (.55 + R2() * .15) / 4) * 4; const s2 = 1.4 + R2() * 1.2; if (x1 - x0 > 10 + 2 * s2 && z1 - z0 > 10 + 2 * s2) rU = { x0: x0 + s2, z0: z0 + s2, x1: x1 - s2, z1: z1 - s2 }; else y2 = 0; }
+  }
+  const fl = walls(WB, x0, z0, x1, z1, y0, y2 || H, isOff ? { fh: 4, seed, color: tint, bay: 2.6 + R() * 1.8, facW: y0 } : { fh: 4, seed, shop: o.shop, color: tint, bay: style === 'brick' ? 3.0 : 3.4 });
+  if (rU) { const R3 = rngf(Math.floor(seed * 1e5) + 91), bw2 = 2.6 + R3() * 1.8; walls(WB, rU.x0, rU.z0, rU.x1, rU.z1, y2, H, { fh: 4, seed, color: tint, bay: bw2, facW: y0 });
+    officeDress(K, { x0, z0, x1, z1 }, y2, y0, seed, tint, R3, -1); terrace(K, { x0, z0, x1, z1 }, rU.x0 - x0, R3, y2 + 1.4);
+    x0 = rU.x0; z0 = rU.z0; x1 = rU.x1; z1 = rU.z1; }
+  if (isOff) officeDress(K, { x0, z0, x1, z1 }, H, y2 || y0, seed, tint, R, o.detail);
   const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const hip = style === 'stucco' && o.floors <= 5 && R() < .45;
   if (!isOff) { K.trim.box(w + .7, .45, d + .7, cx, H - .1, cz, 0, 0xeee7da); if (o.floors > 1) K.trim.box(w + .3, .22, d + .3, cx, 4.05, cz, 0, 0xe6dccb); K.trim.box(w + .4, .7, d + .4, cx, .35, cz, 0, 0xcfc6b6); }
@@ -563,6 +584,54 @@ function building(K, r, o) {
       }
     }
   }
+}
+// architecture pass: glazed street lobby cut into the podium face: stone floor, lit ceiling cove + pendants, coloured
+// back wall with a lit logo plate, reception desk, lift doors, planters, bevelled entrance canopy with downlights.
+// It sits inside the lot footprint (the building collider), so nothing changes for walking.
+const LOBBY_WALL = [0x9fe0c8, 0xa9d4f0, 0xf6e39a, 0xf7b39b, 0xc9b8f0];
+function lobby(K, F, lw, seed, R) {
+  const f = F.f, len = F.len, tx = (f.p1[0] - f.p0[0]) / len, tz = (f.p1[1] - f.p0[1]) / len, sc = (f.cutA + f.cutB) / 2, D = 6.2;
+  const cx = f.p0[0] + tx * sc, cz = f.p0[1] + tz * sc, ry = Math.atan2(f.n[0], f.n[1]);
+  const L = (x, y, z) => M4(cx + Math.cos(ry) * x + Math.sin(ry) * z, y, cz - Math.sin(ry) * x + Math.cos(ry) * z, ry);
+  const col = LOBBY_WALL[Math.floor(R() * LOBBY_WALL.length)];
+  K.trim.add(new T.BoxGeometry(lw, .04, D), L(0, .02, -D / 2), 0xf1e4cb);
+  for (let i = 1; i < 4; i++) K.wood.add(new T.BoxGeometry(lw - .2, .045, .06), L(0, .021, -i * D / 4), 0x9aa3ad);
+  K.trim.add(new T.BoxGeometry(lw, .12, D), L(0, 4.0, -D / 2), 0xf4efe6);
+  K.trim.add(new T.BoxGeometry(lw, 4.0, .14), L(0, 2.0, -D), col);
+  for (const sx of [-1, 1]) K.trim.add(new T.BoxGeometry(.14, 4.0, D), L(sx * lw / 2, 2.0, -D / 2), 0xf4efe6);
+  K.warm.add(new T.BoxGeometry(lw - .8, .05, .22), L(0, 3.9, -.7)); K.warm.add(new T.BoxGeometry(lw - .8, .05, .22), L(0, 3.9, -D + .5));
+  K.warm.add(new RoundedBoxGeometry(2.6, .62, .08, 1, .2), L(0, 2.85, -D + .1));
+  for (const sx of [-1, 0, 1]) { K.warm.add(new T.SphereGeometry(.26, 10, 7), L(sx * lw / 3.2, 3.0, -D / 2 + .3)); K.dark.add(new T.CylinderGeometry(.015, .015, .75, 4), L(sx * lw / 3.2, 3.55, -D / 2 + .3), 0x8d949b); }
+  K.wood.add(new RoundedBoxGeometry(3.3, 1.02, .82, 1, .24), L(0, .53, -D + 1.9), 0xc49a6c);
+  K.trim.add(new RoundedBoxGeometry(3.5, .09, .98, 1, .04), L(0, 1.07, -D + 1.9), 0xf4efe6);
+  K.warm.add(new T.BoxGeometry(3.1, .05, .02), L(0, .22, -D + 1.48));
+  for (const sx of [-1, 1]) { K.steel.add(new T.BoxGeometry(1.15, 2.4, .05), L(sx * (lw / 2 - 1.35), 1.2, -D + .1)); K.trim.add(new RoundedBoxGeometry(1.5, 2.7, .1, 1, .04), L(sx * (lw / 2 - 1.35), 1.35, -D + .06), 0xb59f7a);
+    K.trim.add(new RoundedBoxGeometry(.72, .62, .72, 1, .2), L(sx * (lw / 2 - .65), .31, -1.1), 0xf1e4cb); K.white.add(new T.SphereGeometry(.42, 8, 6), L(sx * (lw / 2 - .65), .92, -1.1), 0x6cc070);
+    K.white.add(new T.CylinderGeometry(.32, .32, .42, 18), L(sx * 1.1, .21, -2.3), sx > 0 ? 0xff7a66 : 0xffc857); }
+  // glazing: clear glass, mullions, transom, double door with push bars
+  K.lobbyGlass.add(new T.PlaneGeometry(lw, 4.0), L(0, 2.0, -.06));
+  const nm = Math.max(3, Math.round(lw / 1.7)); for (let i = 0; i <= nm; i++) { const x = -lw / 2 + i * lw / nm; if (Math.abs(x) < 1.25 && i !== 0 && i !== nm) continue; K.dark.add(new T.BoxGeometry(.09, 4.0, .14), L(x, 2.0, -.06), 0x22304f); }
+  K.dark.add(new T.BoxGeometry(lw, .1, .14), L(0, 3.0, -.06), 0x22304f); for (const x of [-1.2, 0, 1.2]) K.dark.add(new T.BoxGeometry(.1, 3.0, .16), L(x, 1.5, -.05), 0x22304f);
+  for (const x of [-.6, .6]) K.steel.add(new T.BoxGeometry(.9, .05, .06), L(x, 1.05, .03));
+  // canopy (bevelled cantilever) with downlights and a gold nose
+  K.white.add(new RoundedBoxGeometry(lw + 1.4, .34, 2.5, 1, .15), L(0, 4.16, 1.22), 0xf4efe6);
+  K.white.add(new RoundedBoxGeometry(lw + 1.45, .1, .14, 1, .04), L(0, 4.12, 2.44), 0xffc857);
+  for (let i = 0; i < 4; i++) K.warm.add(new T.CylinderGeometry(.16, .16, .03, 8), L(-lw / 2 + (i + .5) * lw / 4, 3.98, 1.25));
+  K.lanterns.push({ x: cx + Math.cos(ry) * (lw / 2 + .45) + Math.sin(ry) * .05, y: 2.6, z: cz - Math.sin(ry) * (lw / 2 + .45) + Math.cos(ry) * .05, ry });
+}
+// podium / setback roof terrace: timber deck, glass rail, planters with round bushes, striped umbrellas
+function terrace(K, r, sb, R, yTop) {
+  const y = yTop ?? 4.86, { x0, z0, x1, z1 } = r, w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  K.wood.add(new T.BoxGeometry(w, .06, d), M4(cx, y - .03, cz), 0xc9a27a);
+  for (const [px, pz, rw, rd] of [[cx, z0 + .12, w, .04], [cx, z1 - .12, w, .04], [x0 + .12, cz, .04, d], [x1 - .12, cz, .04, d]]) { K.lobbyGlass.add(new T.BoxGeometry(rw, 1.0, rd), M4(px, y + .5, pz)); K.white.add(new RoundedBoxGeometry(Math.max(rw, .1), .08, Math.max(rd, .1), 1, .03), M4(px, y + 1.03, pz), 0xf4efe6); }
+  const n = Math.min(3, Math.max(2, Math.floor(w / 7)));
+  for (let i = 0; i < n; i++) { const px = x0 + (i + .5) * w / n; for (const pz of [z0 + sb * .5, z1 - sb * .5]) { if (R() < .35) continue;
+    K.trim.add(new RoundedBoxGeometry(1.1, .6, .7, 1, .2), M4(px, y + .3, pz), 0xf1e4cb); K.white.add(new T.SphereGeometry(.4, 8, 6), M4(px, y + .8, pz, 0, 1.45, .85, 1), 0x6cc070); } }
+  for (let i = 0; i < 2; i++) { if (R() < .3) continue; const px = x0 + w * (.25 + .5 * i), pz = R() < .5 ? z0 + sb * .5 : z1 - sb * .5;
+    K.steel.add(new T.CylinderGeometry(.04, .04, 2.3, 6), M4(px, y + 1.15, pz));
+    const cg = new T.ConeGeometry(1.25, .45, 12, 1, true).toNonIndexed(), ca = new Float32Array(cg.attributes.position.count * 3), c1 = new T.Color(R() < .5 ? 0xff7a66 : 0x7cc8f0), c2 = new T.Color(0xf4efe6);
+    for (let v = 0; v < cg.attributes.position.count; v++) { const c = Math.floor(v / 3) % 2 ? c1 : c2; ca.set([c.r, c.g, c.b], v * 3); } cg.setAttribute('color', new T.BufferAttribute(ca, 3));
+    K.white.add(cg, M4(px, y + 2.45, pz)); }
 }
 // movie pass: architectural dressing for office towers: rounded corner piers, floor ledges or vertical fins by style,
 // a bevelled crown with a lit reveal, louvred plant screen, optional spire. All merged into existing batches (0 new draws).
@@ -911,13 +980,16 @@ function buildStadium(add) {
   // upper tiers (visibility mirrors refs.upper[i].visible, which the game drives from S.seatLvl)
   for (let L = 1; L <= 3; L++) {
     const kL = .55 + .15 * L, top = [12, 15.2, 18.4][L - 1], kf = kL - .075, kb = kL + .075;
-    const ub = new Batch(), us = new Batch(), ul = new Batch(), un = new Batch();
+    const ub = new Batch(), us = new Batch(), ul = new Batch(), un = new Batch(), ur = new Batch();
+    if (!S.ledRibbon) S.ledRibbon = ledMaterial(0);
     // the board side behind the scoreboard keeps tier 3 open
     const ranges = L === 3 ? [[tA, Math.PI * 1.5 - .3], [Math.PI * 1.5 + .3, tB]] : [[tA, tB]];
     for (const [r0, r1] of ranges) {
       const nn = Math.max(8, Math.round(N * (r1 - r0) / (tB - tA)));
       const uf = top - 1.2 - 1.6;
       if (L === 1) { profile(ub, r0, r1, nn, [[kf, uf], [kf, top - 1.2 + 1.05], [kf + .012, top - 1.2 + 1.05], [kf + .012, top - 1.2]], {}); sweep(ul, r0, r1, nn, kf - .004, uf + .2, kf - .004, uf + 1.45, { u: 70 }); }
+      else { profile(ub, r0, r1, nn, [[kf + .02, uf - .02], [kf - .002, uf - .02], [kf - .006, uf + .1], [kf - .006, top - 1.32], [kf - .002, top - 1.2], [kf + .01, top - 1.2]], { col: 0xf4efe6 });   // architecture pass: bevelled tier fascia
+        sweep(ur, r0, r1, nn, kf - .0075, uf + .28, kf - .0075, top - 1.48, { u: 1 }); }   // animated LED ribbon (club palette)
       const UT = SL.UTIERS[L - 1], AIS = UT.aisles.filter(a => a[0] >= r0 && a[1] <= r1), FREE = subR([[r0, r1]], AIS);
       for (let r = 0; r < 4; r++) {
         const kc = kL + (r - 1.5) * .0375, y = top + (r - 1.5) * .8, k0 = kc - .01875, k1 = kc + .01875;
@@ -938,7 +1010,7 @@ function buildStadium(add) {
       else endCap(ub, r1, cp);
     }
     const g = new T.Group(); g.name = 'world-upper-' + L; g.userData.part = 'world';
-    [ub.mesh(M.concrete, { name: 'upper-' + L }), us.mesh(M.seat, { name: 'upper-seats-' + L }), ul.mesh(S.ledMat, { cast: false, name: 'upper-led' }), un.mesh(M.nosing || M.concrete, { cast: false, name: 'upper-nosing-' + L })].forEach(m => m && g.add(m));
+    [ub.mesh(M.concrete, { name: 'upper-' + L }), us.mesh(M.seat, { name: 'upper-seats-' + L }), ul.mesh(S.ledMat, { cast: false, name: 'upper-led' }), un.mesh(M.nosing || M.concrete, { cast: false, name: 'upper-nosing-' + L }), ur.mesh(S.ledRibbon, { cast: false, name: 'upper-ribbon-' + L })].forEach(m => m && g.add(m));
     add(g); S.upper.push(g);
   }
   S.seats = new Float32Array(seats);
@@ -951,7 +1023,7 @@ function buildStadium(add) {
   for (let i = 0; i < 88; i++) {
     const t = i / 88 * Math.PI * 2, a = sp(t, .12), b = sp(t, 1.3), m = sp(t, .7), ry = Math.atan2(b[0] - a[0], b[1] - a[1]), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     RS.add(new T.BoxGeometry(.28, .35, L), M4(m[0], 25.0, m[1], ry, 1, 1, 1, Math.atan2(1.2, L) * -1));
-    RS.add(new T.BoxGeometry(.22, 1.4, L * .92), M4(m[0], 23.5, m[1], ry, 1, 1, 1, Math.atan2(1.2, L) * -1));
+    // architecture pass: the deep plate beams are replaced by the cantilever trusses in buildArch()
   }
   sweep(RS, T0, T1, n2, .115, 24.55, .115, 24.85, { col: 0xffffff });
   RG.add(RT.mesh(M.etfe, { name: 'roof-etfe' })); RG.add(RU.mesh(M.white, { name: 'roof-under' })); RG.add(RS.mesh(M.steel, { name: 'roof-steel' }));
@@ -966,7 +1038,7 @@ function buildStadium(add) {
   const PORT = portalSpots();
   fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18); if (PORT.some(P => Math.hypot(P.x - q[0], P.z - q[1]) < 4.4)) { o.position.set(0, -50, 0); o.scale.set(1e-4, 1e-4, 1e-4); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); return; } const _u = 0, gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01, gate = SL.inRanges(SL.tnorm(t), SL.GATE_R.map(r => [r[0] - .004, r[1] + .004])); if (SL.inRanges(SL.tnorm(t), SL.XBRIDGE_R.map(r => [r[0] - .004, r[1] + .004]))) { o.position.set(0, -50, 0); o.scale.set(1e-4, 1e-4, 1e-4); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); return; } const y0 = gap ? 14 : gate ? SL.GATE_H + .35 : 0;
     o.position.set(q[0], (y0 + 23.8) / 2, q[1]); o.rotation.set(0, Math.atan2(q2[0] - q[0], q2[1] - q[1]) + Math.PI / 2 + Math.sin(t * 9) * .45, 0); o.scale.set(1, 23.8 - y0, 1); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); });
-  FI.castShadow = FI.receiveShadow = true; FI.name = 'world-fins'; FG.add(FI);
+  FI.castShadow = FI.receiveShadow = true; FI.name = 'world-fins'; FG.add(FI); S.finsIM = FI; S.finT = fins;
   facadeLayers(PORT);
   // gateway bridge over the south entrance
   profile(S.K.concrete, tB - Math.PI * 2, tA, 30, [[1.0, 14], [1.25, 14], [1.25, 15.2], [1.0, 15.2], [1.0, 14]], {});
@@ -1032,7 +1104,7 @@ function buildStadium(add) {
       ${linesTex ? 'float lm=texture2D(uLines,vec2((p.x+45.)/90.,1.-(p.y+33.)/66.)).r; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9),lm*.95);' : ''} }`);
     inj(sh, 'f', 'roughnessmap_fragment', `roughnessFactor=max(roughnessFactor,.93);`); // fix loop 1 (P1-1): no stripe gloss, near-Lambertian grass
   });
-  S.mats.pitch = pitchMat('pitch', 0, 0, 70, 46, 5, lt); toonify(S.mats.pitch, { detail: .5, ao: 1, brush: .05, spec: .6 });
+  S.mats.pitch = pitchMat('pitch', 0, 0, 70, 46, 5, lt); toonify(S.mats.pitch, { detail: .5, ao: 1, brush: .05, spec: .6, sat: 1, gloss: 0 });
   for (const k of ['pitch']) if (S.mats[k].normalScale) S.mats[k].normalScale.set(.35, .35);
   const pg = new T.PlaneGeometry(90, 66); pg.rotateX(-Math.PI / 2); pg.translate(0, .06, 0); const pm = new T.Mesh(pg, S.mats.pitch); pm.receiveShadow = true; pm.name = 'world-pitch'; add(pm);
   S.mats.train = pitchMat('train', 30, -100, 30, 20, 2.5, null);
@@ -1051,14 +1123,230 @@ function buildStadium(add) {
   WB.l.forEach(g => S.K.white.l.push(g)); const nm = NB.mesh(M.net, { cast: false, name: 'nets' }); nm.userData.noAO = true; add(nm);
   // dugouts + players' tunnel canopy
   const DB = new Batch(), DG = new Batch();
-  for (const x of [-9, 9]) { DB.box(7, .3, 2.2, x, 2.2, 27.6, 0, 0x22262b); DB.box(7, 2.2, .15, x, 1.1, 28.6, 0, 0x22262b); for (const e of [-1, 1]) DG.box(.08, 2.1, 2.2, x + e * 3.5, 1.05, 27.6); DB.box(6.6, .45, .55, x, .23, 28.1, 0, 0x17c3b2); }
-  const tc = new T.CylinderGeometry(2.4, 2.4, 6.5, 20, 1, true, -Math.PI / 2, Math.PI); DB.add(tc, M4(0, 0, 26.9, 0, 1, 1, 1, Math.PI / 2), 0x17a89a);
+  // architecture pass: dugouts with curved bevelled canopies + bucket seats; the players' tunnel (the old half-tube sat
+  // below the ground) is now a ribbed telescopic canopy behind the ad-board line (z 26.3 to 32) with a framed, lit portal.
+  const EX = (shape, depth, bev = .06) => new T.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: bev, bevelThickness: bev, bevelSegments: 1, curveSegments: 9 });
+  const arcShape = (pts, th) => { const sh = new T.Shape(); pts.forEach((p, i) => i ? sh.lineTo(p[0], p[1]) : sh.moveTo(p[0], p[1])); for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; sh.lineTo(p[0], p[1] - th); } sh.closePath(); return sh; };
+  for (const x of [-9, 9]) {
+    const pts = []; for (let i = 0; i <= 14; i++) { const z = 28.6 - i / 14 * 2.15, y = -1.6 + Math.sqrt(16 - (z - 28.6) ** 2); pts.push([z, y + .02]); }
+    const g = EX(arcShape(pts, .12), 7.0, .05); g.rotateY(-Math.PI / 2); g.translate(x + 3.5, 0, 0); DB.add(g, null, 0x17c3b2);            // canopy shell (teal toy plastic)
+    for (const e of [-1, 0, 1]) { const rib = EX(arcShape(pts, .2), .14, .03); rib.rotateY(-Math.PI / 2); rib.translate(x + e * 3.45 + .07, .04, 0); DB.add(rib, null, 0xf4efe6); }
+    DB.rbox(7.2, 2.3, .22, .08, x, 1.15, 28.62, 0, 0x22304f);                                            // back wall (ink navy)
+    DB.rbox(7.0, .12, .3, .05, x, 2.18, 28.45, 0, 0xffc857);                                              // gold header strip
+    DB.rbox(6.9, .3, .62, .12, x, .26, 28.15, 0, 0xf4efe6);                                               // bench plinth
+    for (let i = 0; i < 9; i++) { const sx = x - 3.1 + i * .775; DB.rbox(.56, .12, .48, .06, sx, .48, 28.12, 0, i % 2 ? 0xff7a66 : 0x17c3b2); DB.rbox(.56, .55, .1, .05, sx, .78, 28.4, 0, i % 2 ? 0xff7a66 : 0x17c3b2); }
+    for (const e of [-1, 1]) DG.box(.06, 1.9, 2.0, x + e * 3.5, .95, 27.6);
+  }
+  { const z0 = 26.3, z1 = 32, R = 1.95, spring = .55, ring = (r0, r1) => { const sh = new T.Shape(); sh.moveTo(r1, 0); sh.lineTo(r1, spring); sh.absarc(0, spring, r1, 0, Math.PI, false); sh.lineTo(-r1, 0); sh.lineTo(-r0, 0); sh.lineTo(-r0, spring);
+      const h = new T.Path(); sh.absarc(0, spring, r0, Math.PI, 0, true); sh.lineTo(r0, 0); sh.closePath(); return sh; };
+    const shell = EX(ring(R - .1, R), z1 - z0 - .4, .05); shell.translate(0, 0, z0 + .2); DB.add(shell, null, 0x17c3b2);
+    for (let z = z0 + 1.2; z < z1 - .5; z += 1.25) { const rb = EX(ring(R, R + .14), .16, .04); rb.translate(0, 0, z); DB.add(rb, null, 0xf4efe6); }
+    const pf = EX(ring(R - .05, R + .55), .45, .12); pf.translate(0, 0, z0 - .05); DB.add(pf, null, 0xf4efe6);                        // framed portal
+    const pg = EX(ring(R + .55, R + .7), .5, .05); pg.translate(0, 0, z0 - .08); DB.add(pg, null, 0xffc857);
+    DB.rbox(2.6, .5, .3, .12, 0, spring + R + .85, z0 + .1, 0, 0x22304f);                                  // header plate
+    S.K.warm.box(.36, .05, z1 - z0 - .8, 0, spring + R - .14, (z0 + z1) / 2);                              // lit ceiling strip
+    for (let z = z0 + .7; z < z1 - .4; z += 1.25) for (const sx of [-1, 1]) S.K.warm.box(.05, .5, .3, sx * (R - .13), spring + .55, z);   // wall wash lights
+    S.K.wood.box(1.9, .02, z1 - z0, 0, .075, (z0 + z1) / 2, 0, 0x2a3a4f); S.K.wood.box(.08, .021, z1 - z0, -.98, .076, (z0 + z1) / 2, 0, 0x17c3b2); S.K.wood.box(.08, .021, z1 - z0, .98, .076, (z0 + z1) / 2, 0, 0x17c3b2);
+    S.tunnelRib = { z0, R, spring }; }
   DB.l.forEach(g => S.K.white.l.push(g)); DG.l.forEach(g => S.TG.l.push(g)); add(S.TG.mesh(M.glass, { cast: false, name: 'glass' }));
   // scoreboard frame (legacy board plane kept, backing box hidden)
   const SBb = new Batch(); SBb.box(25.4, 10.2, .7, 0, 19, -44.5); SBb.box(.3, 2, .3, -8, 24.6, -44.5); SBb.box(.3, 2, .3, 8, 24.6, -44.5); SBb.l.forEach(g => S.K.dark.l.push(g));
   // housings behind the legacy LED ad boards
   const AH = new Batch(); C.refs.parts('ad-boards').forEach(b => { if (!b.isMesh) return; b.updateMatrix(); const w = b.geometry.parameters.width; const g = new T.BoxGeometry(w + .2, 1.35, .3); const m = b.matrix.clone().multiply(M4(0, -.05, 0)); const dir = new T.Vector3(0, 0, -1).applyQuaternion(b.quaternion); const mm = new T.Matrix4().makeTranslation(dir.x * -.3 * Math.sign(b.position.x || b.position.z), 0, dir.z * -.3); AH.add(g, b.matrix.clone().premultiply(new T.Matrix4().makeTranslation(Math.sign(b.position.x) * .3, -.02, Math.sign(b.position.z) * .3)), 0x1a1d22); });
   AH.l.forEach(g => S.K.dark.l.push(g));
+  buildArch(add, PORT);
+}
+
+/* ---------------- architecture pass 2026-12-28: structure for the venue (roof, stands, facade) ---------------- */
+// User: "make sure better and sophisticated structure now in the buildings and inside the venue" + brief section 14 (cute toy
+// style). Visual only: nothing here is walkable or collides; everything sits overhead, inside existing solids/bands, or flush.
+const V3 = (x, y, z) => new T.Vector3(x, y, z), YUP = () => new T.Vector3(0, 1, 0);
+const lin = h => { const c = new T.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };   // Color() is linear (ColorManagement)
+// cylinder between two points
+function strut(B, a, b, r, col, seg = 6, open = false) {
+  const v = new T.Vector3().subVectors(b, a), L = v.length(); if (L < 1e-3) return;
+  B.add(new T.CylinderGeometry(r, r, L, seg, 1, open), new T.Matrix4().compose(a.clone().add(b).multiplyScalar(.5), new T.Quaternion().setFromUnitVectors(YUP(), v.normalize()), V3(1, 1, 1)), col);
+}
+// box (optionally bevelled) between two points; w = across, h = local up
+function bar(B, a, b, w, h, col, r = 0, seg = 2) {
+  const L = a.distanceTo(b); if (L < 1e-3) return;
+  const m = new T.Matrix4().lookAt(a, b, YUP()); m.setPosition(a.clone().add(b).multiplyScalar(.5));
+  const g = r > 0 ? new RoundedBoxGeometry(w, h, L, seg, Math.min(r, w / 2 - .002, h / 2 - .002, L / 2 - .002)) : new T.BoxGeometry(w, h, L);
+  B.add(g, m, col);
+}
+// LED ribbon / video screen: unlit, animated in the club palette (teal, gold, coral, sky, mint on navy). No text.
+// mode 0 = ribbon (uv.x in metres along the ring, uv.y 0..1), mode 1 = video screen (uv 0..1). Reduced motion: frozen.
+function ledMaterial(mode) {
+  return new T.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uNight: U.uNight, uRM: { value: S.reduced ? 0 : 1 } },
+    vertexShader: 'varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `uniform float uTime,uNight,uRM; varying vec2 vU;
+vec3 pal(float i){ i=mod(i,5.); return i<1.?${lin(0x17c3b2)}:i<2.?${lin(0xffc857)}:i<3.?${lin(0xff5d5d)}:i<4.?${lin(0x7cc8f0)}:${lin(0x8fe3b0)}; }
+void main(){ float t=uTime*uRM; vec2 u=vU; vec3 bg=${lin(0x1b2540)}; vec3 c=bg;
+${mode === 0 ? `
+ float seg=floor((u.x+t*1.5)/26.), ph=mod(seg+floor(t/7.),3.);
+ if(ph<1.){ float ch=fract((u.x-t*5.)/1.6+abs(u.y-.5)*.9); c=mix(bg,pal(floor((u.x-t*5.)/1.6)),step(.5,ch)); }
+ else if(ph<2.){ float w=sin(u.x*.32-t*2.4)*.5+.5; c=mix(pal(floor(u.x/9.+t*.3)),pal(floor(u.x/9.+t*.3)+1.),w)*(.55+.45*sin(u.x*1.3+t*3.)); }
+ else { vec2 g=vec2(fract(u.x/.5),u.y); float d=length(g-.5); float pulse=.5+.5*sin(floor(u.x/.5)*.7-t*6.); c=mix(bg,pal(floor(u.x/4.)),(1.-smoothstep(.22,.3,d))*(.35+.65*pulse)); }
+ c=mix(c,${lin(0xf4efe6)},(1.-smoothstep(.0,.06,u.y))*.0+step(.93,u.y)*.25+step(u.y,.07)*.25);
+ float dot=smoothstep(.5,.15,length(fract(vec2(u.x*14.,u.y*9.))-.5)); c*=.72+.28*dot;` : `
+ vec2 p=u-vec2(.5,.56); p.x*=1.78; float r=length(p), a=atan(p.y,p.x);
+ float rays=step(.5,fract(a/6.2832*12.+t*.25)); c=mix(${lin(0x223a6a)},${lin(0x2c4f8a)},rays);
+ c=mix(c,pal(2.+floor(t/3.)),1.-smoothstep(.36,.38,r)); c=mix(c,${lin(0xf4efe6)},1.-smoothstep(.29,.31,r));
+ c=mix(c,${lin(0x17c3b2)},1.-smoothstep(.24,.26,r));
+ float star=abs(cos(a*2.5+t*.8))*.09+.1; c=mix(c,${lin(0xffc857)},1.-smoothstep(star-.01,star+.01,r));
+ float tick=step(u.y,.16); float ch=step(.5,fract((u.x-t*.12)*14.)); c=mix(c,mix(${lin(0x1b2540)},pal(floor((u.x-t*.12)*14.)),ch*.9),tick);
+ c=mix(c,${lin(0xffc857)},step(.155,u.y)*step(u.y,.175));
+ float px=smoothstep(.5,.2,length(fract(u*vec2(160.,90.))-.5)); c*=.8+.2*px;`}
+ gl_FragColor=vec4(c*(1.05+.9*uNight),1.);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`,
+  });
+}
+// waving cloth (flags, bunting): sway grows away from the attached edge (uv.x for flags, 1-uv.y for pennants)
+function clothMaterial(key, pennant) {
+  const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .5, vertexColors: true, side: T.DoubleSide });
+  return patch(m, 'cloth-' + key, sh => { useU(sh, ['uTime', 'uWind']); inj(sh, 'v', 'common', 'uniform float uTime,uWind;');
+    inj(sh, 'v', 'begin_vertex', pennant
+      ? `{ float ph=0.;\n#ifdef USE_INSTANCING\nph=instanceMatrix[3].x*.7+instanceMatrix[3].z*.5;\n#endif\n float w=1.-uv.y; transformed+=normal*sin(uTime*3.1+ph)*.09*w*uWind; transformed.y+=sin(uTime*2.3+ph*1.3)*.02*w*uWind; }`
+      : `{ float w=uv.x; transformed+=normal*(sin(uv.x*9.-uTime*6.3+position.x*.3+position.z*.3)*.07+sin(uv.x*4.-uTime*3.7)*.04)*w*uWind; transformed.y-=w*w*.03; }`); });
+}
+const tPlusW = (t, k, m) => SL.tAtArc(SL.arcAtT(t, k) + m, k);
+function buildArch(add, PORT) {
+  const M = S.mats, sp = S.sp, RG = S.roofG, FG = S.facG, GAPW = .16, GW = .15;
+  const inGap = t => Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GAPW;
+  const P = (t, k, y) => { const q = sp(t, k); return V3(q[0], y, q[1]); };
+  const yU = k => 24.9 + (k - .12) / 1.18 * (23.6 - 24.9);          // roof underside (world-roof, before the tier offset)
+  const yT = k => 25.4 + (k - .12) / 1.18 * (24.2 - 25.4);          // roof top
+  const corner = t => [1, 3, 5, 7].some(i => Math.abs(Math.atan2(Math.sin(t - i * Math.PI / 4), Math.cos(t - i * Math.PI / 4))) < .1);
+  S.ledRibbon = S.ledRibbon || ledMaterial(0); S.ledScreen = ledMaterial(1);
+  const RW = new Batch(), RY = new Batch(), RL = new Batch(), RC = new Batch(), WRB = new Batch();   // roof: white, webs, ribbon, lamps, cables, accent
+  const CREAM = 0xf4efe6, GOLD = 0xffc857, SKY = 0x7cc8f0, CORAL = 0xff7a66, TEAL = 0x17c3b2, NAVY = 0x22304f;
+  /* ---- 1. primary cantilever trusses: top chord under the roof skin, deepening toward the facade bearing ---- */
+  const NT = 52, KS = [.13, .25, .37, .49, .61, .73, .85, .97, 1.09], dep = k => .32 + 2.1 * Math.pow(Math.max(0, (k - .13) / .96), 1.15);
+  const trussT = [];
+  for (let i = 0; i < NT; i++) { const t = (i + .5) / NT * Math.PI * 2; if (inGap(t)) continue; trussT.push(t);
+    const top = KS.map(k => P(t, k, yU(k) - .06)), bot = KS.map(k => P(t, k, yU(k) - dep(k)));
+    for (let j = 0; j < KS.length - 1; j++) { bar(RW, top[j], top[j + 1], .38, .36, CREAM); bar(RW, bot[j], bot[j + 1], .46, .46, CREAM);
+      strut(RY, j % 2 ? top[j] : bot[j], j % 2 ? bot[j + 1] : top[j + 1], .09, GOLD, 6, true); }
+    KS.forEach((k, j) => strut(RY, top[j], bot[j], .1, GOLD, 6, true));
+    // bearing knuckle on the facade ring beam (rounded, toy-chunky)
+    RW.rbox(.9, .7, .9, .3, bot[KS.length - 1].x, bot[KS.length - 1].y - .15, bot[KS.length - 1].z, 0, CREAM, 1);
+  }
+  // compression / edge ring beam over the facade line, purlins between trusses
+  profile(RW, 0, Math.PI * 2, 240, [[1.115, 22.0], [1.085, 22.0], [1.085, 22.5], [1.115, 22.5]], { col: CREAM });
+  for (const k of [.25, .49, .73, .97]) profile(RW, 0, Math.PI * 2, 220, [[k + .006, yU(k) - .3], [k - .006, yU(k) - .3], [k - .006, yU(k) - .02], [k + .006, yU(k) - .02]], { col: 0xe8e2d6 });
+  /* ---- 2. translucent skylight band (inner roof ring): painted polycarbonate panels, glowing softly by day ---- */
+  const SKYM = patch(new T.MeshStandardMaterial({ color: 0xf6f3ea, roughness: .35, emissive: 0xfff6e0, emissiveIntensity: 1, side: T.DoubleSide }), 'skylight', sh => {
+    useU(sh, ['uNight']); inj(sh, 'f', 'common', 'uniform float uNight; varying vec2 vSU;'); inj(sh, 'v', 'common', 'varying vec2 vSU;'); inj(sh, 'v', 'uv_vertex', 'vSU=uv;');
+    inj(sh, 'f', 'emissivemap_fragment', `{ vec2 g=vec2(fract(vSU.x/1.0),fract(vSU.y*4.)); float e=min(min(g.x,1.-g.x)*1.,min(g.y,1.-g.y)*.25); float j=smoothstep(.0,.045,e);
+      float cell=.85+.15*sin(floor(vSU.x)*1.7+floor(vSU.y*4.)*2.3); totalEmissiveRadiance*=j*cell*(.38*(1.-uNight)+.05); diffuseColor.rgb*=mix(.55,1.,j); }`); });
+  { const SB2 = new Batch(); sweep(SB2, 0, Math.PI * 2, 220, .5, yU(.5) - .015, .14, yU(.14) - .015, { u: 2.4 }); const m = SB2.mesh(SKYM, { cast: false, name: 'roof-skylight' }); m.userData.noAO = true; RG.add(m); }
+  /* ---- 3. fascia + gutter at the inner edge (chunky, bevelled) with an LED ribbon on its face ---- */
+  profile(RW, 0, Math.PI * 2, 240, [[.15, 23.95], [.112, 23.95], [.1, 24.22], [.1, 25.38], [.11, 25.66], [.15, 25.66]], { col: CREAM });
+  profile(RW, 0, Math.PI * 2, 240, [[.1495, 23.94], [.112, 23.94]], { col: TEAL });
+  sweep(RL, 0, Math.PI * 2, 240, .0985, 24.38, .0985, 25.2, { u: 1 });
+  /* ---- 4. floodlight gantry: catwalk under the fascia, rail, lamp heads every ~3.6 m (bloom at night) ---- */
+  const gk = .17, gy = 23.55, lamps = [];
+  for (const r of [[GAPW + Math.PI / 2, Math.PI * 2 + Math.PI / 2 - GAPW]]) {
+    profile(RW, r[0], r[1], 200, [[gk + .03, gy - .12], [gk - .03, gy - .12], [gk - .03, gy], [gk + .03, gy]], { col: 0xdcd6ca });
+    sweep(RW, r[0], r[1], 200, gk - .031, gy + .02, gk - .031, gy + 1.05, { col: 0xdcd6ca });   // toe board / rail panel
+    const L0 = 2 * Math.PI * 46; for (let s = 0; s < L0; s += 3.6) { const t = r[0] + (r[1] - r[0]) * s / L0; if (t > r[1]) break; lamps.push(t); }
+  }
+  { const n = lamps.length, hg = new RoundedBoxGeometry(.95, .62, .42, 1, .14), fg = new T.CircleGeometry(.27, 16); fg.translate(0, 0, .212);
+    const HB = new T.InstancedMesh(prep(hg), M.white, n), FL = new T.InstancedMesh(fg, M.flood, n * 2), o = new T.Object3D();
+    lamps.forEach((t, i) => { const p = P(t, gk - .02, gy - .45), c = V3(0, 0, 0); o.position.copy(p); o.lookAt(c.x, 0, c.z); o.rotateX(.62); o.updateMatrix(); HB.setMatrixAt(i, o.matrix);
+      for (const s of [-1, 1]) { o.updateMatrix(); const m = o.matrix.clone().multiply(new T.Matrix4().makeTranslation(s * .23, 0, 0)); FL.setMatrixAt(i * 2 + (s > 0 ? 1 : 0), m); }
+      strut(RC, P(t, gk - .02, gy - .2), P(t, gk - .02, gy), .04, 0x8d949b, 5); });
+    HB.name = 'world-gantry-lamps'; FL.name = 'world-gantry-lenses'; FL.userData.noAO = true; HB.castShadow = false; FL.castShadow = false; RG.add(HB); RG.add(FL); }
+  /* ---- 5. tension masts on the roof crown with stays to the inner edge and the back span (+ waving pennants) ---- */
+  const flagG = []; const FLAGC = [TEAL, GOLD, CORAL, SKY];
+  trussT.forEach((t, i) => { if (i % 4 !== 1 || corner(t)) return; const km = .8, base = P(t, km, yT(km) - .05), tip = P(t, km, yT(km) + 6.2);
+    strut(RW, base, tip, .2, CREAM, 10); RW.add(new T.SphereGeometry(.32, 12, 8), new T.Matrix4().makeTranslation(tip.x, tip.y + .2, tip.z), GOLD);
+    for (const [kk, yy] of [[.16, yT(.16) + .05], [.45, yT(.45) + .05], [1.26, yT(1.26) + .05]]) strut(RC, V3(tip.x, tip.y - .3, tip.z), P(t, kk, yy), .035, 0xb9c0c7, 5);
+    flagG.push({ x: tip.x, y: tip.y - .2, z: tip.z, ry: Math.atan2(tip.x, tip.z) + Math.PI / 2, col: FLAGC[i % 4] }); });
+  /* ---- 6. back span crown band (top layer of the facade) ---- */
+  profile(RW, 0, Math.PI * 2, 240, [[1.25, 24.8], [1.31, 24.8], [1.326, 24.42], [1.326, 21.4], [1.31, 20.95], [1.25, 20.95]], { col: CREAM });
+  sweep(RW, 0, Math.PI * 2, 240, 1.3275, 23.95, 1.3275, 23.45, { col: GOLD });
+  sweep(RW, 0, Math.PI * 2, 240, 1.3275, 22.0, 1.3275, 21.8, { col: TEAL });
+  // crown roundels: painted porthole windows in the crown band (cute, readable from the plaza)
+  for (let i = 0; i < 96; i++) { const t = (i + .5) / 96 * Math.PI * 2, q = P(t, 1.3262, 22.7), f = SL.frame(t, 1.3262); RW.add(new T.CylinderGeometry(.42, .42, .06, 10), M4(q.x + f.nx * .03, q.y, q.z + f.nz * .03, Math.atan2(f.nx, f.nz), 1, 1, 1, Math.PI / 2), 0x7cc8f0); }
+  /* ---- 7. external structural ribs carrying the roof (inside the facade collision band at ground) ---- */
+  S.ribT = []; const FR = new Batch(), FA = new Batch(); let arc = 0, prev = sp(0, 1.18), lastRib = -99;
+  const blocked = t => { const tn = SL.tnorm(t); if (inGap(t) || corner(t)) return true; if (SL.inRanges(tn, [...SL.GATE_R, ...SL.XBRIDGE_R].map(r => [r[0] - .03, r[1] + .03]))) return true;
+    const q = sp(t, 1.18); return PORT.some(Pp => Math.hypot(Pp.x - q[0], Pp.z - q[1]) < 6.5); };
+  for (let i = 1; i <= 4000; i++) { const t = i / 4000 * Math.PI * 2, q = sp(t, 1.18); arc += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q;
+    if (arc - lastRib < 12.6 || blocked(t)) continue; lastRib = arc;
+    const a = P(t, 1.16, 0), b = P(t, 1.272, 23.75), fr = SL.frame(t, 1.16);
+    bar(FR, a, b, 1.75, 1.0, CORAL, .4);
+    bar(FR, P(t, 1.272, 23.75), P(t, 1.262, 24.3), 1.75, 1.0, CORAL, .4, 1);                             // knee into the crown
+    FR.rbox(2.3, .7, 1.25, .3, a.x, .35, a.z, Math.atan2(fr.nx, fr.nz), 0xf1e4cb, 1);                      // plinth shoe
+    const kc = y => 1.16 + .112 * y / 23.75 + .0285; bar(FR, P(t, kc(6.6), 6.6), P(t, kc(20.5), 20.5), .42, .08, CREAM, .035, 1);   // gold inlay on the rib face
+    S.ribT.push(t);
+  }
+  if (S.finsIM) { const z = new T.Matrix4().compose(V3(0, -50, 0), new T.Quaternion(), V3(1e-4, 1e-4, 1e-4)); S.finT.forEach((t, i) => { const q = sp(t, 1.18); if (S.ribT.some(rt => { const r = sp(rt, 1.18); return Math.hypot(r[0] - q[0], r[1] - q[1]) < 1.3; })) S.finsIM.setMatrixAt(i, z); }); S.finsIM.instanceMatrix.needsUpdate = true; }
+  { const m = FR.mesh(M.white, { name: 'facade-ribs' }); FG.add(m); }
+  /* ---- 8. hospitality / suite band between the lower and upper tiers (inner face of the facade over the deck) ---- */
+  const tA = Math.PI / 2 + GW, tB = Math.PI / 2 - GW + Math.PI * 2, KB = 1.1105;
+  const PB0 = Math.PI * 1.5 - .14, PB1 = Math.PI * 1.5 + .14;    // press box (north, halfway line, under the scoreboard)
+  for (const r of subR([[tA, tB]], [[PB0, PB1]])) {
+    const g = sweep(S.K.curtain, r[0], r[1], segN(r, 240), KB, 10.02, KB, 13.08, { u: 3.2, v0: 9999, v1: 9999 }); const fa = g.attributes.aFac; for (let i = 0; i < fa.count; i++) fa.setXYZW(i, 3.06, 3.2, .5, 10.02);
+    g.attributes.color.array.fill(1);
+  }
+  const HW = S.K.white, HL = WRB;
+  profile(HW, tA, tB, 240, [[KB + .004, 13.08], [KB - .018, 13.08], [KB - .024, 13.2], [KB - .024, 13.42], [KB - .016, 13.52], [KB + .004, 13.52]], { col: CREAM });   // soffit ledge (flush, 13 m)
+  profile(HW, tA, tB, 240, [[KB + .004, 14.32], [KB - .012, 14.32], [KB - .016, 14.45], [KB + .004, 14.45]], { col: CREAM });
+  sweep(HL, tA, tB, 240, KB - .0125, 13.56, KB - .0125, 14.3, { u: 1 });
+  // press box: navy frame, raked glazing, warm desk light
+  sweep(HW, PB0, PB1, 30, KB - .004, 9.92, KB - .004, 10.25, { col: NAVY });   // flush sill (the deck stays clear)
+  { const g = sweep(S.K.curtain, PB0, PB1, 30, KB - .006, 10.25, KB - .03, 12.9, { u: 2.0, v0: 9999, v1: 9999 }); const fa = g.attributes.aFac; for (let i = 0; i < fa.count; i++) fa.setXYZW(i, 2.65, 2.0, .5, 10.25);
+    for (let i = 0; i < 14; i++) { const t = PB0 + (PB1 - PB0) * (i + .5) / 14, q = P(t, KB - .026, 11.05); S.K.warm.add(new T.SphereGeometry(.13, 8, 6), new T.Matrix4().makeTranslation(q.x, q.y, q.z)); }
+    sweep(HW, PB0, PB1, 30, KB - .027, 10.86, KB - .027, 10.98, { col: 0xc49a6c }); }   // desk line + lamps behind the raked glass
+  for (const t of [PB0, (PB0 + PB1) / 2 - .07, (PB0 + PB1) / 2, (PB0 + PB1) / 2 + .07, PB1]) bar(HW, P(t, KB - .006, 10.25), P(t, KB - .03, 12.9), .2, .16, NAVY, .06);
+  profile(HW, PB0, PB1, 30, [[KB + .004, 12.9], [KB - .04, 12.9], [KB - .04, 13.08], [KB + .004, 13.08]], { col: NAVY });
+  // upper suite band rides with the roof (RG), so it stays above the highest built tier: painted glazing + ledge + ribbon
+  { const UB = RW, CUR = new Batch();
+    for (const r of subR([[tA, tB]], [[PB0, PB1]])) { const g = sweep(CUR, r[0], r[1], segN(r, 240), KB, 18.2, KB, 20.9, { u: 3.6, v0: 9999, v1: 9999 }); const fa = g.attributes.aFac; for (let i = 0; i < fa.count; i++) fa.setXYZW(i, 2.7, 3.6, .5, 18.2); }
+    profile(UB, tA, tB, 240, [[KB + .004, 17.55], [KB - .016, 17.55], [KB - .022, 17.7], [KB - .022, 18.05], [KB - .014, 18.2], [KB + .004, 18.2]], { col: CREAM });
+    profile(UB, tA, tB, 240, [[KB + .004, 20.9], [KB - .014, 20.9], [KB - .02, 21.05], [KB + .004, 21.05]], { col: CREAM });
+    RG.add(CUR.mesh(M.curtain, { name: 'suite-band-upper' }));
+    sweep(RL, tA, tB, 240, KB - .0225, 17.62, KB - .0225, 18.12, { u: 1 }); }
+  if (S.tunnelRib) { const q = S.tunnelRib; WRB.add(new T.PlaneGeometry(2.3, .36), M4(0, q.spring + q.R + .85, q.z0 - .06, Math.PI)); }
+  // front vomitory mouths in the bowl: bevelled teal frame + cream jambs + an LED header strip (flush with the riser)
+  { const VB = S.K.white, VL = WRB, kp = SL.KPF;
+    for (const v of SL.FV) { const [t0, t1] = v.r;
+      profile(VB, t0, t1, 6, [[kp + .002, 2.4], [kp - .009, 2.4], [kp - .011, 2.5], [kp - .011, 2.93], [kp - .009, 3.02], [kp + .002, 3.02]], { col: TEAL });
+      for (const t of [t0, t1]) bar(VB, P(t, kp - .006, 0), P(t, kp - .006, 2.42), .2, .16, CREAM, .06);
+      sweep(VL, tPlusW(t0, kp, .25), tPlusW(t1, kp, -.25), 6, kp - .0115, 2.56, kp - .0115, 2.86, { u: 1 }); }
+  }
+  /* ---- 9. corner video screens hung from the roof (SW / SE), animated club graphics ---- */
+  const VS = new Batch(), VW = RW;
+  for (const t of [Math.PI * .75, Math.PI * .25]) { const k = .36, c = P(t, k, 20.6), yaw = Math.atan2(-c.x, -c.z);
+    VW.rbox(9.2, 5.4, .6, .28, c.x, c.y, c.z, yaw, NAVY); VW.rbox(9.5, .5, .8, .2, c.x, c.y + 2.85, c.z, yaw, GOLD);
+    for (const s of [-1, 1]) strut(VW, V3(c.x + Math.cos(yaw) * s * 3.4, c.y + 3, c.z - Math.sin(yaw) * s * 3.4), V3(c.x + Math.cos(yaw) * s * 3.4, yU(k) - .1, c.z - Math.sin(yaw) * s * 3.4), .06, 0x8d949b);
+    const pg = new T.PlaneGeometry(8.5, 4.75); VS.add(pg, M4(c.x + Math.sin(yaw) * .31, c.y, c.z + Math.cos(yaw) * .31, yaw)); }
+  { const s = VS.mesh(S.ledScreen, { cast: false, name: 'corner-screens' }); s.userData.noAO = true; RG.add(s); }
+  /* ---- 10. flags on the roof masts and the four corner flags; bunting under the facade canopy ---- */
+  { const cm = clothMaterial('flag', false), RFB = new Batch(), CF = new Batch(); S.clothM = cm;
+    for (const f of flagG) { const g = new T.PlaneGeometry(1.6, .95, 10, 2); g.translate(.8, -.48, 0); RFB.add(g, M4(f.x, f.y, f.z, f.ry), f.col); }
+    for (const [x, z, col] of [[-35, -23, CORAL], [35, -23, GOLD], [-35, 23, GOLD], [35, 23, CORAL]]) { const g = new T.PlaneGeometry(.5, .36, 8, 1); g.translate(.25, -.18, 0); CF.add(g, M4(x, 1.6, z, x < 0 ? 0 : Math.PI), col); }
+    RG.add(RFB.mesh(cm, { cast: false, name: 'roof-flags' })); add(CF.mesh(cm, { cast: false, name: 'corner-flags' })); }
+  { // bunting: pennant strings under the facade canopy nose (y ~5.1, above head and camera height), skipped at gates
+    const tri = new T.BufferGeometry(); tri.setAttribute('position', new T.Float32BufferAttribute([-.2, 0, 0, .2, 0, 0, 0, -.42, 0], 3)); tri.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, .5, 0], 2)); tri.computeVertexNormals();
+    const pts = []; let arc2 = 0, pv = sp(0, 1.268);
+    for (let i = 1; i <= 6000; i++) { const t = i / 6000 * Math.PI * 2, q = sp(t, 1.268); arc2 += Math.hypot(q[0] - pv[0], q[1] - pv[1]); pv = q; if (arc2 < .62) continue; arc2 = 0;
+      const tn = SL.tnorm(t); if (inGap(t) || corner(t) || SL.inRanges(tn, [...SL.GATE_R, ...SL.XBRIDGE_R].map(r => [r[0] - .02, r[1] + .02])) || PORT.some(Pp => Math.hypot(Pp.x - q[0], Pp.z - q[1]) < 5)) continue;
+      pts.push(t); }
+    const BI = new T.InstancedMesh(tri, clothMaterial('pennant', true), pts.length), o = new T.Object3D(), col = new T.Color(), BC = [TEAL, GOLD, CORAL, SKY, 0x8fe3b0, CREAM];
+    pts.forEach((t, i) => { const q = sp(t, 1.268), f = SL.frame(t, 1.268), sag = .28 * Math.pow(Math.sin(Math.PI * ((i % 9) + .5) / 9), 1); o.position.set(q[0], 5.5 - sag, q[1]); o.rotation.set(0, Math.atan2(f.nx, f.nz), 0); o.updateMatrix(); BI.setMatrixAt(i, o.matrix); BI.setColorAt(i, col.setHex(BC[i % 6])); });
+    BI.name = 'world-bunting'; BI.castShadow = false; add(BI);
+    const SR = new Batch(); for (let i = 0; i + 1 < pts.length; i++) { const a = sp(pts[i], 1.268), b = sp(pts[i + 1], 1.268); if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1.2) continue; const sa = .28 * Math.sin(Math.PI * ((i % 9) + .5) / 9), sb = .28 * Math.sin(Math.PI * (((i + 1) % 9) + .5) / 9); strut(SR, V3(a[0], 5.5 - sa, a[1]), V3(b[0], 5.5 - sb, b[1]), .012, 0xf4efe6, 4); }
+    SR.l.forEach(g => S.K.white.l.push(g)); }
+  // merged meshes (architecture pass perf): one draw per material per group
+  RG.add(RW.mesh(M.white, { name: 'roof-truss' })); RG.add(RY.mesh(M.white, { cast: false, name: 'roof-webs' })); RG.add(RC.mesh(M.steel, { cast: false, name: 'roof-cables' }));
+  { const l = RL.mesh(S.ledRibbon, { cast: false, name: 'roof-ribbon' }); l.userData.noAO = true; RG.add(l); }
+  { const l = WRB.mesh(S.ledRibbon, { cast: false, name: 'arch-ribbons' }); if (l) { l.userData.noAO = true; add(l); } }
 }
 
 /* ---------------- district (hero) buildings at the legacy footprints ---------------- */
@@ -1304,7 +1592,7 @@ async function build(ctx) {
   refs.roofPanels.forEach(p => { p.geometry = panelGeo; p.material = M.etfe; });
   const add = o => { if (o) scene.add(o); };
   const K = { stucco: new Batch(), brick: new Batch(), roofing: new Batch(), trim: new Batch(), tiles: new Batch(),
-    dark: new Batch(), steel: new Batch(), rail: new Batch(), curtain: new Batch(), warm: new Batch(), dress: new Batch(), doorGlass: new Batch(), shrub: new Batch(), awning: new Batch(), signs: new Batch(), white: new Batch(), accent: new Batch(), led: new Batch(), wood: new Batch(), concrete: new Batch(), screen: new Batch(),
+    dark: new Batch(), steel: new Batch(), rail: new Batch(), lobbyGlass: new Batch(), curtain: new Batch(), warm: new Batch(), dress: new Batch(), doorGlass: new Batch(), shrub: new Batch(), awning: new Batch(), signs: new Batch(), white: new Batch(), accent: new Batch(), led: new Batch(), wood: new Batch(), concrete: new Batch(), screen: new Batch(),
     lanterns: [], pots: [], pits: [] };
   S.K = K;
   buildGround(add);
@@ -1316,7 +1604,7 @@ async function build(ctx) {
   // tree pits: metal grates in the paving
   const pit = new T.RingGeometry(.35, 1.1, 16); pit.rotateX(-Math.PI / 2); K.pits.forEach(([x, z]) => { if (Math.abs(x) < 136 && Math.abs(z) < 136 || Math.abs(x) > 142 || Math.abs(z) > 142) K.dark.add(pit, M4(x, .03, z), 0x3a3c40); });
   const order = [['stucco', M.stucco], ['brick', M.brick], ['curtain', M.curtain], ['warm', M.warmLight, false, true], ['dress', M.dress, false, true], ['doorGlass', M.doorGlass, false, true], ['shrub', M.shrub, false], ['roofing', M.roofing, false], ['trim', M.trim], ['tiles', M.tiles],
-    ['dark', M.dark], ['steel', M.steel], ['rail', M.rail, false, true], ['awning', M.awning, false, true], ['signs', M.signs, false, true], ['white', M.white], ['accent', M.accent, false], ['led', refs.ledM, false, true], ['wood', M.wood, false], ['concrete', M.concrete], ['screen', M.screen, false, true]];
+    ['dark', M.dark], ['steel', M.steel], ['rail', M.rail, false, true], ['awning', M.awning, false, true], ['signs', M.signs, false, true], ['white', M.white], ['accent', M.accent, false], ['led', refs.ledM, false, true], ['wood', M.wood, false], ['concrete', M.concrete], ['screen', M.screen, false, true], ['lobbyGlass', M.lobbyGlass, false, true]];
   order.forEach(([k, m, cast, noAO]) => { const me = K[k].mesh(m, { name: k, cast: cast !== false }); if (me && noAO) me.userData.noAO = true; add(me); });
   await buildProps(K);
   S.ready = true;
@@ -1340,7 +1628,8 @@ function applyTod() {
 }
 export default {
   name: 'world',
-  get seats() { return S.seats; },            // Float32Array [x, y(seat), z, ry(facing pitch), tier] * n
+  get seats() { return S.seats; },
+  get offices() { return S.offices; },          // office lots {x0,z0,x1,z1,H,podium,detail,shop} (architecture pass)            // Float32Array [x, y(seat), z, ry(facing pitch), tier] * n
   seatStride: 5,
   uniforms: U,                                // uTime, uNight (practicals 0..1), uWet (0..1), uWind
   get materials() { return S.mats; },

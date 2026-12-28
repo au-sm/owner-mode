@@ -371,6 +371,28 @@ function build(ctx) {
   { const k = L.KM + .016, Ln = arcT(L.TB, k); for (let s = 5; s < Ln - 4; s += 8.4) { const t = L.tAtArc(s, k); if (L.inRanges(t, L.MV_R.map(r => [r[0] - .012, r[1] + .012])) || L.inRanges(t, stairR.map(r => [r[0] - .01, r[1] + .01]))) continue; const p = L.sp(t, k);
       B.conc.add(new T.CylinderGeometry(.3, .3, L.MEZZ_UNDER, 24, 3), new T.Matrix4().makeTranslation(p[0], L.MEZZ_UNDER / 2, p[1]), 0xdad6ce); B.dark.add(new T.CylinderGeometry(.31, .31, .12, 24), new T.Matrix4().makeTranslation(p[0], .06, p[1]), 0x1a1c20);
       L.addSolid({ x: p[0], z: p[1], cyl: .34, y0: 0, y1: L.MEZZ_UNDER, tag: 'col' }); } }
+  /* ---- architecture pass 2026-12-28: exposed structure, lit bulkheads, floor joints, wayfinding (all overhead or flush) ---- */
+  { const k = L.KM + .016, Ln = arcT(L.TB, k);
+    for (let s = 5; s < Ln - 4; s += 8.4) { const t = L.tAtArc(s, k); if (L.inRanges(t, L.MV_R.map(r => [r[0] - .012, r[1] + .012])) || L.inRanges(t, stairR.map(r => [r[0] - .01, r[1] + .01]))) continue; const p = L.sp(t, k);
+      B.conc.add(new T.CylinderGeometry(.56, .3, .5, 16, 1, true), new T.Matrix4().makeTranslation(p[0], L.MEZZ_UNDER - .25, p[1]), 0xf1e4cb);          // flared capital
+      B.lam.add(new T.CylinderGeometry(.335, .335, .34, 16, 1, true), new T.Matrix4().makeTranslation(p[0], .29, p[1]), 0x17c3b2);                    // teal base (inside the collider)
+      B.lam.add(new T.TorusGeometry(.305, .03, 5, 20), new T.Matrix4().makeTranslation(p[0], 2.35, p[1]).multiply(new T.Matrix4().makeRotationX(Math.PI / 2)), 0xffc857);
+      // downstand beam from the column head to the facade under the upper concourse slab (bottom 3.95 > camera clamp)
+      const t2 = tPlus(t, k, .36); sweep(B.conc, t, t2, 1, L.KF, L.MEZZ_UNDER - .3, k, L.MEZZ_UNDER - .3, { col: 0xe9e2d6 });
+      capAt(B.conc, t, [[k, L.MEZZ_UNDER - .3], [L.KF, L.MEZZ_UNDER - .3], [L.KF, L.MEZZ_UNDER], [k, L.MEZZ_UNDER]], -1, 0xe9e2d6); capAt(B.conc, t2, [[k, L.MEZZ_UNDER - .3], [L.KF, L.MEZZ_UNDER - .3], [L.KF, L.MEZZ_UNDER], [k, L.MEZZ_UNDER]], 1, 0xe9e2d6); } }
+  // continuous lit bulkhead along the ground-concourse light line (k .74), skipping the mid-vomitory bridges
+  for (const r of subR(full, L.MV_R.map(q => [q[0] - .01, q[1] + .01]))) { const n = segs(r, .74, 1.5), y0 = L.soffit(.728) - .2;
+    ringBox(B.wall, r[0], r[1], .728, .752, y0, L.soffit(.752) + .02, 0xf4efe6, { n, noTop: true, bottom: true });
+    sweep(B.fix, r[0], r[1], n, .746, y0 - .006, .734, y0 - .006, {}); }
+  // floor: radial expansion joints every 4.5 m and a cream inlay band with a teal walking stripe
+  { const Ln = arcT(L.TB, KC); for (let s = 2.25; s < Ln - 1; s += 4.5) { const t = L.tAtArc(s, KC); sweep(B.paint, t, tPlus(t, KC, .035), 1, L.KI + .004, .029, L.KF - .006, .029, { col: 0x8f9aa6 }); }
+    for (const r of subR(full, L.GATE_R)) { sweep(B.paint, r[0], r[1], segs(r, .81, 1.5), .802, .0295, .818, .0295, { col: 0xf1e4cb }); sweep(B.paint, r[0], r[1], segs(r, .81, 1.5), .808, .031, .812, .031, { col: 0x17c3b2 }); } }
+  // wayfinding: lit section panels on the inner wall either side of every front vomitory, with an arrow toward it
+  for (const v of L.FV) { const tc = (v.r[0] + v.r[1]) / 2;
+    for (const d of [-1, 1]) { const t = tPlus(tc, L.KI, d * 4.2); if (L.inRanges(t, OPEN.map(o => [o.r[0] - .01, o.r[1] + .01])) || L.inRanges(t, L.MV_R)) continue; const m = basis(t, L.KI + .006, 0);
+      B.dark.box(2.3, .5, .05, off(m, 0, 2.05, .02), 0x1b2540); SIGN(off(m, -d * .16, 2.05, .05), 1.85, .31, 'sec-' + v.id);
+      const ag = new T.BufferGeometry(); ag.setAttribute('position', new T.Float32BufferAttribute([0, .15, 0, 0, -.15, 0, .2, 0, 0], 3)); ag.computeVertexNormals();
+      B.lam.add(ag, off(m, d > 0 ? .95 : -.95, 2.05, .055).multiply(new T.Matrix4().makeRotationZ(d > 0 ? 0 : Math.PI)), 0xffc857); } }
   /* ---- glass balustrades: mezzanine edge, stair voids, mezzanine ends ---- */
   const bal = (t0, t1, k) => { const n = segs([t0, t1], k, 1.3); sweep(B.glass, t0, t1, n, k, L.MEZZ + .08, k, L.MEZZ + 1.12, {}); ringBox(B.metal, t0, t1, k - .002, k + .004, L.MEZZ + 1.1, L.MEZZ + 1.16, 0xd8dbde, { n });
     ringBox(B.dark, t0, t1, k - .002, k + .004, L.MEZZ, L.MEZZ + .08, 0x2a2d31, { n }); for (let i = 0; i <= n; i++) { const p = L.sp(t0 + (t1 - t0) * i / n, k); B.metal.box(.05, 1.12, .05, new T.Matrix4().makeTranslation(p[0], L.MEZZ + .56, p[1])); } };

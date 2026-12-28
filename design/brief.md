@@ -184,3 +184,29 @@ The target is an original, high-end animated-feature film set: stylized surfaces
 - **Entrances:** every enterable building or room has a clear front door. Each has a framed double glass door with push bars and pull handles, a transom, a lit sign over the door, a canopy with downlights, sconces, planters, and a two-step 8 cm granite threshold. The stadium has gates, turnstiles and canopies.
 - **Post (owned by the integrator/render.js):** the cameras agent's stylized animated-film grade (Neutral tone mapping, soft bloom, light vignette, no grain or chromatic aberration, a thin tinted ink outline on High/Cinematic, aerial depth fog).
 - **Never:** imitate another game's or film's look, characters, logos, map or UI. No noisy photo grime on hero surfaces. No black outlines on architecture from geometry (the post outline is tinted and fades with distance).
+
+## 14. CUTE TOY STYLE (2026-12-28, updates section 13)
+
+User direction: "more cute style like mario", "isn't that more fun looking?". The target is an original, cheerful toy-world set. It stays sophisticated: real structure (trusses, ribs, setbacks, lobbies) that reads clearly, just cute. It is not a copy of any game. There are no pipes, question blocks, mushrooms, coin blocks, castles, or any other game's logos, fonts, characters or level art. Section 13 still applies where this section is silent (no-sun default, entrances, canvas signage, budgets).
+
+- **Palette (brighter, cheerful, still tasteful):**
+  - Base colours: sunny yellow #FFD76A, sky blue #8FD0F5, mint #9FE6C4, coral #FF9A82, cream #FFF1D6, grass green #A9DC84, peach #FFC49A, lilac #C9B8F0, butter #FFE9A0 and chalk #FAF5EA.
+  - Office bodies: sky #7CC0EA, mint #7FD6B4, sunny #F6CF5A, coral #F59A80, cream #F3EAD6, soft navy #4A6A9E, lilac #B5A4E6 and teal #4FC3B5.
+  - Club accents: teal #17C3B2, gold #FFC857, coral #FF5D5D/#FF7A66 and navy #1B2540/#22304F.
+  - Shadows stay lavender or navy, never black. The pitch keeps its natural grass saturation (sat 1.0).
+- **Materials:**
+  - Glossy toy plastic and painted wood: smooth surfaces and low roughness variation.
+  - `toonify` now adds a soft toy highlight (`gloss`, default 0.14) on top of the painted key ramp, plus a small paint saturation lift (`sat`, default 1.14). Both are per-material options; set `sat: 1, gloss: 0` to opt out.
+- **Shapes:** chunkier and rounder, with bigger bevels (RoundedBox radius 0.1–0.4 m on hero pieces) and softly bulging extrusions (bevelled ExtrudeGeometry canopies and arches). Structure is exaggerated a little so it reads at toy scale:
+  - fat truss chords with gold webs
+  - coral ribs with cream inlays
+  - porthole windows in the stadium crown
+- **Playful details:**
+  - rounded windows (crown portholes)
+  - striped umbrellas and awnings
+  - flags on the roof masts and waving corner flags
+  - pennant bunting under the stadium canopy
+  - planters with round glossy bushes
+  - LED ribbons and screens animated in the club palette (patterns only, no text)
+  - Motion is gentle (flags wave, pennants sway) and stops under `prefers-reduced-motion` (`uWind` 0, LED time frozen).
+- **No ink outlines:** the post outline is off on every tier (user disliked lines on people and objects). Never add geometric or shader outlines.
