@@ -15,6 +15,8 @@ const P = { agents: [], staff: [], seated: [], tier: 'high', root: null, ctx: nu
 const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const LANES0 = [.7, .76, .8, .93, .98, 1.03], LANESM = [1.0, 1.04, 1.07];
 const at = (t, k) => L.sp(t, k);
+// movie pass: heading changes are rate limited (rad/s, slower when walking fast) so corners and waypoint switches curve
+const turnTo = (a, want, dt, k = 5) => { const e = angDiff(want, a.h), mx = (a.v > .8 ? 3.2 : 4.5) * dt; a.h += Math.max(-mx, Math.min(mx, e * Math.min(1, dt * k))); };
 const tAt = (s, k) => L.tAtArc(s, k);
 const sAt = (t, k) => L.arcAtT(t, k);
 const clampT = (s, k) => Math.max(sAt(L.TA, k) + 2, Math.min(sAt(L.TB, k) - 2, s));
@@ -86,6 +88,7 @@ function step(a, dt, pl) {
     if (a.talkT > 0) { a.talkT -= dt; a.wait = Math.max(a.wait, .2); a.h += angDiff(toPl, a.h) * Math.min(1, dt * 6); setPose(a, 'Idle_Talking_Loop'); return; }   // build 4: in conversation with the owner
     a.wait -= dt; a.v = Math.max(0, a.v - dt * 4);
     if (near && pl.spd < .5 && (a.linger || 0) < 4 && !(a.task && a.task.kind === 'queue')) { a.linger = (a.linger || 0) + dt; a.wait = Math.max(a.wait, .3); } else if (!near) a.linger = 0;   // pause a moment to look at the owner
+    if (!near && !(a.task && a.task.kind === 'queue')) { const m = mate(a); if (m) { turnTo(a, Math.atan2(m.x - a.x, m.z - a.z), dt, 2.5); if (a.pose === 'Idle_Loop' && (a.chatRoll ?? (a.chatRoll = Math.random())) < .7) a.pose = 'Idle_Talking_Loop'; } }   // movie pass: idle neighbours chat face to face
     if (near) { a.h += angDiff(toPl, a.h) * Math.min(1, dt * 3); if (P.t - a.gestT > 12 && Math.random() < dt * 1.5) { a.gestT = P.t; play(a, Math.random() < .5 ? 'clap' : 'cheer', 1.1); } }
     if (a.task && a.task.kind === 'queue') { const kq = a.task.kq, i = kq.q.indexOf(a); if (i > 0) { const sp = queueSpot(kq, i); if (Math.hypot(sp.x - a.x, sp.z - a.z) > .25) { a.wps = [sp]; a.wait = 0; } else a.wait = .5; }
       else if (i === 0 && !a.task.served) { a.task.served = true; a.wait = rnd(4, 7); kq.serving = a; } else if (i === 0 && a.task.served && a.wait <= 0) { kq.q.shift(); kq.serving = null; a.task = null; plan(a); } }
@@ -113,8 +116,9 @@ function step(a, dt, pl) {
     a.look = toPl;
   }
   let vx = gx + ax, vz = gz + az; const vl = Math.hypot(vx, vz) || 1; vx /= vl; vz /= vl;
-  const want = Math.atan2(vx, vz); a.h += angDiff(want, a.h) * Math.min(1, dt * 5);
-  const target = (a.onEsc && a.task && a.task.stand ? 0 : a.vmax) * slow * (w.q && gd < 1 ? .6 : 1); a.v += (target - a.v) * Math.min(1, dt * 3);
+  const want = Math.atan2(vx, vz); turnTo(a, want, dt);
+  const sway = 1 + .06 * Math.sin(P.t * (.31 + a.id % 7 * .05) + a.id);   // movie pass: small per-person pace drift
+  const target = (a.onEsc && a.task && a.task.stand ? 0 : a.vmax * sway) * slow * (w.q && gd < 1 ? .6 : 1) * (Math.abs(angDiff(want, a.h)) > 1.2 ? .55 : 1); a.v += (target - a.v) * Math.min(1, dt * 3);
   const sx = Math.sin(a.h) * a.v * dt, sz = Math.cos(a.h) * a.v * dt;
   if (!mv(a, sx, sz)) {                                    // blocked: try turning, else re-plan
     let ok = false; for (const r of [.5, -.5, 1.1, -1.1]) { const c = Math.cos(r), s = Math.sin(r); if (mv(a, sx * c + sz * s, -sx * s + sz * c)) { ok = true; break; } }
@@ -122,6 +126,7 @@ function step(a, dt, pl) {
   } else a.stuck = 0;
   setPose(a, 'Idle_Loop');
 }
+function mate(a) { let b = null, bd = 2.3; for (const q of P.agents) { if (q === a || q.hidden || !(q.wait > 0) || Math.abs(q.y - a.y) > 1) continue; const d = Math.hypot(q.x - a.x, q.z - a.z); if (d < bd && d > .5) { bd = d; b = q; } } return b; }
 function mv(a, dx, dz) { const nx = a.x + dx, nz = a.z + dz; if (!okAt(nx, nz, a.y)) return false; a.x = nx; a.z = nz; const f = L.floorAt(nx, nz, a.y + .45); if (f !== null) a.y += (f - a.y) * .5; return true; }
 function setPose(a, n) { a.pose = n; if (a.obj && a.obj.userData.rig && a.obj.userData.rig.state !== n) a.obj.userData.setPose(n); }
 function play(a, n, d) { const r = a.obj && a.obj.userData.rig; if (r && r.T && r.T.clips[n]) r.play(n, d, .12); }

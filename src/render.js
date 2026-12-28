@@ -1,5 +1,5 @@
 // Owner Mode render engine (Phase 3).
-// Owns: WebGLRenderer, colour pipeline (sRGB + AgX), sun with 2-cascade soft shadows,
+// Owns: WebGLRenderer, colour pipeline (sRGB + Neutral, movie pass), sun with 2-cascade soft shadows,
 // HDRI image-based lighting per time of day (PMREM), sky dome with fog-matched horizon,
 // EffectComposer post stack per quality tier, adaptive resolution, sub-frame accumulation
 // for the capture path (motion blur + supersampling).
@@ -28,13 +28,13 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
 export const TIER_SETTINGS = {
   low: { pr: () => 1, minPr: .6, shadowSize: 1024, shadowType: THREE.BasicShadowMap, shadowRadius: 0, shadowDist: 60, shadowEvery: 2,
-    post: false, ao: null, bloom: null, smaa: false, dof: false, vignette: 0, grain: 0, ca: 0, hdriRes: ['2k'], adaptive: true },
+    post: false, ao: null, bloom: null, smaa: false, dof: false, vignette: 0, grain: 0, ca: 0, outline: 0, hdriRes: ['2k'], adaptive: true },
   medium: { pr: () => 1, minPr: .65, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 1.5, shadowDist: 120,
-    post: true, ao: null, bloom: { strength: .35, radius: .4 }, smaa: true, dof: false, vignette: .2, grain: .012, ca: 0, hdriRes: ['2k'], adaptive: true },
+    post: true, ao: null, bloom: { strength: .30, radius: .65 }, smaa: true, dof: false, vignette: .10, grain: 0, ca: 0, outline: 0, hdriRes: ['2k'], adaptive: true },
   high: { pr: () => DPR(), minPr: 1, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 2.5, shadowDist: 240,
-    post: true, ao: { half: true, samples: 12 }, bloom: { strength: .45, radius: .5 }, smaa: true, dof: 'cutscene', vignette: .25, grain: .018, ca: 0, hdriRes: ['2k', '4k'], adaptive: true },
+    post: true, ao: { half: true, samples: 12 }, bloom: { strength: .38, radius: .72 }, smaa: true, dof: 'cutscene', vignette: .12, grain: 0, ca: 0, outline: .85, hdriRes: ['2k', '4k'], adaptive: true },
   cinematic: { pr: () => 2, minPr: 1, shadowSize: 4096, shadowType: THREE.PCFShadowMap, shadowRadius: 3, shadowDist: 320,
-    post: true, ao: { half: false, samples: 16 }, bloom: { strength: .5, radius: .55 }, smaa: true, dof: 'always', vignette: .3, grain: .025, ca: .12, hdriRes: ['4k', '2k'], adaptive: false },
+    post: true, ao: { half: false, samples: 16 }, bloom: { strength: .42, radius: .75 }, smaa: true, dof: 'always', vignette: .14, grain: 0, ca: 0, outline: 1, hdriRes: ['4k', '2k'], adaptive: false },
 };
 
 /* ---------- time of day (design/brief.md section 2) ---------- */
@@ -65,23 +65,106 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('\tgl_Fr
 
 const sunDir = (el, az) => new THREE.Vector3(Math.sin(az * DEG) * Math.cos(el * DEG), Math.sin(el * DEG), -Math.cos(az * DEG) * Math.cos(el * DEG));
 
-/* ---------- finishing shader: grade, vignette, grain, chromatic aberration (runs after tone mapping) ---------- */
+/* ---------- finishing shader (movie pass, brief section 13): stylized animated-film grade ----------
+   Runs in display space after tone mapping + SMAA. Aerial depth fog and a thin tinted ink line (depth + normal Sobel on
+   the GTAO G-buffer, no extra scene render; High/Cinematic only), then saturation, contrast, a gentle warm white balance,
+   lavender-lifted shadows, creamy highlights and a light vignette. grain/ca uniforms are kept (setPost API) but every
+   tier sets them to 0 for the clean cartoon look. */
 const FinishShader = {
   uniforms: {
-    tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, time: { value: 0 },
+    tDiffuse: { value: null }, tDepth: { value: null }, tNormal: { value: null }, hasDepth: { value: 0 },
+    res: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, cameraNear: { value: .1 }, cameraFar: { value: 2000 },
     vignette: { value: 0 }, grain: { value: 0 }, ca: { value: 0 },
-    sat: { value: 1 }, contrast: { value: 1 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) },
+    sat: { value: 1.12 }, contrast: { value: 1.04 }, warmth: { value: .6 },
+    lift: { value: new THREE.Vector3(.012, .010, .028) }, gain: { value: new THREE.Vector3(1, 1, 1) },
+    outline: { value: 0 }, outlineW: { value: 1 }, ink: { value: new THREE.Vector3(.36, .33, .48) },   // multiply tint: dark plum-navy, never black
+    fogColor: { value: new THREE.Vector3(.80, .86, .95) }, fogDensity: { value: .0045 }, fogStart: { value: 40 }, fogAmt: { value: .5 },
   },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform vec2 res;uniform float time,vignette,grain,ca,sat,contrast;uniform vec3 lift,gain;varying vec2 vUv;
-float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-void main(){vec2 d=vUv-.5;vec3 c;
- if(ca>0.){vec2 o=d*ca*.012*smoothstep(.49,.7,dot(d,d)*4.);c=vec3(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-o).b);}else c=texture2D(tDiffuse,vUv).rgb;
- float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,sat);c=(c-.5)*contrast+.5;c=c*gain+lift*(1.-c);
- c*=1.-vignette*smoothstep(.15,.9,dot(d,d)*2.2);
- float n=h(floor(vUv*res)+fract(time)*vec2(113.1,71.7))-.5;c+=n*grain*(1.-l*.5);
+  fragmentShader: `#include <packing>
+uniform sampler2D tDiffuse,tDepth,tNormal;uniform vec2 res;uniform float hasDepth,cameraNear,cameraFar,vignette,sat,contrast,warmth,outline,outlineW,fogDensity,fogStart,fogAmt,time,grain,ca;
+uniform vec3 lift,gain,ink,fogColor;varying vec2 vUv;
+float vz(vec2 uv){return -perspectiveDepthToViewZ(texture2D(tDepth,uv).x,cameraNear,cameraFar);}
+vec3 nr(vec2 uv){return texture2D(tNormal,uv).xyz*2.-1.;}
+void main(){
+ vec3 c=texture2D(tDiffuse,vUv).rgb;
+ if(hasDepth>.5&&texture2D(tDepth,vUv).x<1.){
+  float z=vz(vUv);
+  c=mix(c,fogColor,fogAmt*(1.-exp(-max(z-fogStart,0.)*fogDensity)));          // aerial perspective toward the sky tint
+  if(outline>0.){
+   vec2 px=outlineW/res;float Z[9];vec3 N[9];
+   for(int j=0;j<3;j++)for(int i=0;i<3;i++){vec2 o=vec2(float(i-1),float(j-1))*px;Z[j*3+i]=vz(vUv+o);N[j*3+i]=nr(vUv+o);}
+   float lp=max(max(Z[3]+Z[5],Z[1]+Z[7]),max(Z[0]+Z[8],Z[2]+Z[6]))*.5-Z[4];      // near side of a depth step (planes ~0, even at grazing angles)
+   float ed=smoothstep(.04,.12,lp/max(z,.5));                                   // relative depth step: silhouettes
+   vec3 nx=-N[0]-2.*N[3]-N[6]+N[2]+2.*N[5]+N[8],ny=-N[0]-2.*N[1]-N[2]+N[6]+2.*N[7]+N[8];
+   float en=smoothstep(.9,1.8,length(nx)+length(ny));                          // crease lines (box edges, cornices)
+   float e=max(ed,en*.7)*outline*(1.-smoothstep(70.,180.,z))*texture2D(tNormal,vUv).a;   // fades with distance; alpha 0 = foliage, no ink
+   c=mix(c,c*ink,e);
+  }
+ }
+ float l=dot(c,vec3(.2126,.7152,.0722));
+ c=mix(vec3(l),c,sat);c=(c-.5)*contrast+.5;
+ c*=mix(vec3(1.),vec3(1.045,1.0,.93),warmth);                                    // gentle warm white balance
+ c=c*gain+lift*(1.-c);                                                           // lavender-lifted shadows, no crushed blacks
+ c+=smoothstep(.75,1.,l)*vec3(.02,.015,0.);                                      // creamy highlights
+ vec2 d=vUv-.5;c*=1.-vignette*smoothstep(.25,1.,dot(d,d)*2.);
  gl_FragColor=vec4(clamp(c,0.,1.),1.);}`,
 };
+/* G-buffer stand-in for alpha-cut materials: packed view normal, cutout from the source map (instancing/skinning via chunks) */
+const _cutMats = new WeakMap();
+function cutNormalMat(src) {
+  let m = _cutMats.get(src); if (m) return m;
+  const tex = src.alphaMap || src.map;
+  m = new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex }, uvT: { value: tex.matrix }, alphaTest: { value: src.alphaTest }, useG: { value: src.alphaMap ? 1 : 0 } },
+    vertexShader: `#include <common>
+#include <skinning_pars_vertex>
+uniform mat3 uvT;varying vec2 vUv;varying vec3 vN;
+void main(){
+#include <beginnormal_vertex>
+#include <skinbase_vertex>
+#include <skinnormal_vertex>
+#include <defaultnormal_vertex>
+#include <begin_vertex>
+#include <skinning_vertex>
+#include <project_vertex>
+vN=normalize(transformedNormal);vUv=(uvT*vec3(uv,1.)).xy;}`,
+    fragmentShader: `uniform sampler2D map;uniform float alphaTest,useG;varying vec2 vUv;varying vec3 vN;
+void main(){vec4 t=texture2D(map,vUv);if((useG>.5?t.g:t.a)<alphaTest)discard;vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.);gl_FragColor=vec4(n*.5+.5,0.);}`,
+    side: src.side,
+  });
+  m.allowOverride = false; m.userData.cutOf = src; _cutMats.set(src, m); return m;
+}
+
+/* People: their bodies are deformed in characters.js shaders the override cannot reproduce, and they carry their own
+   inverted-hull ink. They enter the G-buffer with ink mask 0 (normal alpha), so the post line never doubles or offsets. */
+const _noInk = {};
+function noInkMat(side) {
+  if (_noInk[side]) return _noInk[side];
+  const m = new THREE.ShaderMaterial({ vertexShader: `#include <common>
+#include <skinning_pars_vertex>
+varying vec3 vN;
+void main(){
+#include <beginnormal_vertex>
+#include <skinbase_vertex>
+#include <skinnormal_vertex>
+#include <defaultnormal_vertex>
+#include <begin_vertex>
+#include <skinning_vertex>
+#include <project_vertex>
+vN=normalize(transformedNormal);}`, fragmentShader: 'varying vec3 vN;void main(){gl_FragColor=vec4(normalize(vN)*(gl_FrontFacing?.5:-.5)+.5,0.);}', side });
+  m.allowOverride = false; return (_noInk[side] = m);
+}
+function inkOff(o) {
+  const u = o.userData; if (u.__inkOff !== undefined) return u.__inkOff;
+  let off = false; for (let q = o; q; q = q.parent) { const d = q.userData; if (q.isSkinnedMesh || q.name === 'om-rig' || q.name === 'om-outline' || d.rig || d.role || d.person) { off = true; break; } }
+  return (u.__inkOff = off);
+}
+
+/* Stylized grade on top of each TOD grade (sat multiplies, lift adds). Tunable at runtime: engine.style */
+// Measured 2026-12-28 (shots/movie/final/grade_tests): sat 1.06 + exposure x0.92 under Neutral halves clipped paving vs 1.10/x1;
+// bloom threshold .85 (cameras TODO) clipped 12-24 % of the frame in no-sun daylight, so the TOD thresholds stay (emissives/night only).
+export const STYLE = { sat: 1.06, contrast: 1.0, warmth: .6, lift: [.012, .010, .028], exposure: .92, bloomThreshold: null };
 
 /* ---------- sky dome: equirect HDR (or procedural Sky) with fog-matched horizon ---------- */
 function makeHdriDome() {
@@ -113,14 +196,14 @@ class Engine {
     this.interior = null; this.dof = { enabled: false, focus: 20, aperture: .00012, maxblur: .006 };
     this.capture = false; this.fixedSize = null; this.adaptive = { pr: 1, acc: 0, frames: 0, good: 0 };
     this.stats = { fps: 0, calls: 0, tris: 0, pixelRatio: 1 }; this._fpsAcc = 0; this._fpsN = 0;
-    this.reducedMotion = reducedMotion; this.assets = assets; this.TOD = TOD; this.LAYERS = LAYERS;
+    this.reducedMotion = reducedMotion; this.assets = assets; this.TOD = TOD; this.LAYERS = LAYERS; this.style = STYLE;
   }
 
   /** Create the WebGLRenderer and attach it to host. Throws if WebGL is unavailable (main.js shows its message). */
   createRenderer(host) {
     const r = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
     r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = 1;
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1;   // movie pass: Neutral keeps saturated cartoon paint (AgX greyed it)
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     // fix loop 1 (perf P1-1): GTAO's normal pass and Bokeh's depth pass are full scene renders and re-ran the shadow maps.
     // Shadows now render once per frame: render()/accumAdd() raise needsUpdate right before the first scene render.
@@ -197,15 +280,21 @@ class Engine {
       g.output = GTAOPass.OUTPUT.Default; g.blendIntensity = .75;
       g.updateGtaoMaterial({ radius: .6, distanceExponent: 1.2, thickness: 1.2, scale: 1, samples: T.ao.samples, distanceFallOff: 1, screenSpaceRadius: false });
       g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-      // transparent meshes, sprites, sky and anything tagged noAO stay out of the AO G-buffer
+      // transparent meshes, alpha-cut cards, sprites, sky and anything tagged noAO stay out of the AO G-buffer
       const ov = g._overrideVisibility.bind(g);
       g._overrideVisibility = function () {
         ov(); const cache = this._visibilityCache;
         this.scene.traverse(o => {
           if (!o.visible) return; const m = o.material;
           if (o.isSprite || o.userData.noAO || (m && !Array.isArray(m) && (m.transparent || m.depthWrite === false || m.isShaderMaterial && !m.lights))) { o.visible = false; cache.push(o); }
+          // movie pass: alpha-cut cards (leaves, rails, nets, seat cards) draw with a cutout normal material instead of the
+          // override (which made them solid quads: box AO and box ink lines). Normal alpha 0 = no ink on foliage noise.
+          else if (o.isMesh && inkOff(o)) { swaps.push(o, m); o.material = noInkMat(m && !Array.isArray(m) ? m.side : THREE.FrontSide); }   // people: own cel shading + hull ink (characters.js)
+          else if (o.isMesh && m && !Array.isArray(m) && m.alphaTest > 0 && (m.map || m.alphaMap)) { swaps.push(o, m); o.material = cutNormalMat(m); }
         });
       };
+      const swaps = [], rv = g._restoreVisibility.bind(g);
+      g._restoreVisibility = function () { rv(); for (let i = 0; i < swaps.length; i += 2) swaps[i].material = swaps[i + 1]; swaps.length = 0; };
       if (T.ao.half) { const ss = g.setSize.bind(g); g.setSize = (W, H) => ss(Math.max(1, W >> 1), Math.max(1, H >> 1)); }
       P.gtao = g; c.addPass(g);
     }
@@ -214,9 +303,23 @@ class Engine {
     P.output = new OutputPass(); c.addPass(P.output);
     if (T.smaa) { P.smaa = new SMAAPass(); c.addPass(P.smaa); }
     P.finish = new ShaderPass(FinishShader); c.addPass(P.finish);
-    P.finish.uniforms.vignette.value = T.vignette; P.finish.uniforms.grain.value = T.grain; P.finish.uniforms.ca.value = reducedMotion ? 0 : T.ca;
+    const U = P.finish.uniforms; U.vignette.value = T.vignette; U.grain.value = T.grain || 0; U.ca.value = reducedMotion ? 0 : (T.ca || 0);
+    U.cameraNear.value = this.camera.near; U.cameraFar.value = this.camera.far;
+    if (P.gtao && T.outline) {                       // reuse GTAO's normal+depth G-buffer: no extra scene render
+      const nrt = P.gtao.normalRenderTarget;
+      U.tDepth.value = nrt.depthTexture; U.tNormal.value = nrt.texture; U.hasDepth.value = 1; U.outline.value = T.outline;
+      U.outlineW.value = 1;
+    }
     this.composer = c;
-    this._applyGrade();
+    this._applyGrade(); this._applyFog();
+  }
+  /** Finish-pass aerial fog + outline strength for the current TOD / room (movie pass). */
+  _applyFog() {
+    const f = this.passes.finish; if (!f) return; const U = f.uniforms, P = TOD[this.tod] || TOD.nosun, T = this.settings, o = this.interior;
+    const c = new THREE.Color().setHex(P.fog[0], THREE.LinearSRGBColorSpace); U.fogColor.value.set(c.r, c.g, c.b);
+    const night = this.tod === 'night';
+    U.fogAmt.value = o && !o.windowView ? 0 : night ? .35 : .5; U.fogStart.value = night ? 60 : 40;
+    if (U.hasDepth.value) U.outline.value = (T.outline || 0) * (o ? .6 : 1);
   }
 
   /* ---------- time of day ---------- */
@@ -239,8 +342,8 @@ class Engine {
     if (this.hemi) { this.hemi.color.setHex(P.hemi[0]); this.hemi.groundColor.setHex(P.hemi[1]); this.hemi.intensity = P.hemi[2]; }
     if (!this.interior) { sc.fog = sc.fog && sc.fog.isFogExp2 ? sc.fog : new THREE.FogExp2(0, 0); sc.fog.color.setHex(P.fog[0]); sc.fog.density = P.fog[1]; }
     this.baseExposure = P.exposure; this._applyExposure();
-    if (this.passes.bloom) { this.passes.bloom.threshold = P.bloomThreshold; if (this.settings.bloom) this.passes.bloom.strength = this.settings.bloom.strength * (P.bloomMul || 1); }
-    this._applyGrade();
+    if (this.passes.bloom) { this.passes.bloom.threshold = STYLE.bloomThreshold ?? P.bloomThreshold; if (this.settings.bloom) this.passes.bloom.strength = this.settings.bloom.strength * (P.bloomMul || 1); }
+    this._applyGrade(); this._applyFog();
     this.dome.material.uniforms.fogColor.value.setHex(P.fog[0]);
     // environment
     let env = null;
@@ -304,12 +407,13 @@ class Engine {
 
   /* ---------- exposure, grade, DOF ---------- */
   setExposure(mul) { this.exposureMul = mul; this._applyExposure(); }
-  _applyExposure() { const e = (this.interior && this.interior.exposure) || this.baseExposure || 1; this.renderer.toneMappingExposure = e * this.exposureMul; }
+  _applyExposure() { const e = (this.interior && this.interior.exposure) || this.baseExposure || 1; this.renderer.toneMappingExposure = e * this.exposureMul * (STYLE.exposure || 1); }
   setGrade(g) { this._gradeOverride = g; this._applyGrade(); }
   _applyGrade() {
     const f = this.passes.finish; if (!f) return;
     const g = this._gradeOverride || (TOD[this.tod] || TOD.golden).grade; const u = f.uniforms;
-    u.sat.value = g.sat; u.contrast.value = g.contrast; u.lift.value.fromArray(g.lift); u.gain.value.fromArray(g.gain);
+    u.sat.value = g.sat * STYLE.sat; u.contrast.value = g.contrast * STYLE.contrast; u.warmth.value = STYLE.warmth;
+    u.lift.value.fromArray(g.lift).add(new THREE.Vector3().fromArray(STYLE.lift)); u.gain.value.fromArray(g.gain);
   }
   /** Depth of field. High tier: only when a cutscene/replay asks. Cinematic: always on (auto-focus unless focus given). */
   setDOF(o) { Object.assign(this.dof, o); const b = this.passes.bokeh; if (!b) return; b.enabled = !reducedMotion && (this.settings.dof === 'always' || !!this.dof.enabled); }
@@ -326,7 +430,7 @@ class Engine {
       this.interior = o; cam.layers.enable(LAYERS.INTERIOR); cam.layers.disable(LAYERS.EXTERIOR);
       if (this.sun) this.sun.castShadow = false; // fix loop 2 (perf P1-1): rooms fake the sun patch, no cascade pass
       if (o.windowView) cam.layers.enable(LAYERS.WINDOW); else cam.layers.disable(LAYERS.WINDOW);
-      this._applyInterior();
+      this._applyInterior(); this._applyFog();
     } else {
       this.interior = null; cam.layers.disable(LAYERS.INTERIOR); cam.layers.disable(LAYERS.WINDOW); cam.layers.enable(LAYERS.EXTERIOR);
       this.setTimeOfDay(this.tod, { instant: true, noPreload: true });
@@ -380,6 +484,7 @@ class Engine {
     this._emit('beforeRender', dt);
     this.dome.position.copy(cam.position); this.skyProc.position.copy(cam.position);
     if (this.passes.bokeh && this.passes.bokeh.enabled) this._updateDOF();
+    if (this.passes.finish) { const U = this.passes.finish.uniforms; U.cameraNear.value = cam.near; U.cameraFar.value = cam.far; }
     if (this.passes.finish) this.passes.finish.uniforms.time.value = reducedMotion ? 0 : (this.passes.finish.uniforms.time.value + dt) % 1000;
     this._armShadows();
     if (this.composer) this.composer.render(dt); else r.render(sc, cam);

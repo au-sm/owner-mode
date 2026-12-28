@@ -62,7 +62,7 @@ with sync_playwright() as pw:
 
     # interiors via E at each door
     doors = page.evaluate("(()=>{const o=[];__game.scene.traverse(x=>{if(x.userData.door)o.push({id:x.userData.door})});return o})()")
-    DOORS = {'owner-office': (-14, 53), 'locker-room': (5, 46), 'media-center': (29, 49), 'suites': (72, 9)}
+    DOORS = {'owner-office': (-14, 53), 'media-center': (29, 49), 'suites': (72, 9), 'locker-room': (5, 46)}  # locker room last: the walk-out starts from inside it
     inter = {}
     for did, (x, z) in DOORS.items():
         page.evaluate("document.querySelectorAll('.modal.on').forEach(m=>{if(m.id!=='intro')m.classList.remove('on')})")

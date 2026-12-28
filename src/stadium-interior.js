@@ -3,6 +3,7 @@
 // stands, restrooms, wayfinding, stairs, a glass lift (ground / upper concourse / owner's office / VIP suites) and staff
 // and fans. Geometry follows src/stadium-layout.js, which is also the physics/camera model, so what you see is what you
 // walk on. Visual only: no economy, panel or match changes. Notes: design/environment-notes.md ("Walk-in stadium").
+import { toonifyTree } from './interiors/_toon.js';   // movie pass 2026-12-28 (brief section 13)
 import * as PPL from './stadium-people.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as L from './stadium-layout.js';
@@ -673,7 +674,7 @@ export default {
     T = ctx.THREE; C = ctx; A = ctx.assets;
     try { makeMats(); await Promise.race([Promise.all(Object.values(S.mats).map(m => m.userData && m.userData.ready).filter(Boolean)), new Promise(r => setTimeout(r, 10000))]);
       if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 3000))]);
-      S.ctx = ctx; build(ctx); barStools(S.root).catch(e => console.warn('[stadium-interior] stools', e)); PPL.build(ctx, S.root, { kiosks: S.kioskSpots || [] }); applyTod(); }
+      S.ctx = ctx; build(ctx); try { toonifyTree(S.root, { detail: .4, ao: .8, aoH: 1.8, spec: .75 }); } catch (e) { console.warn('[stadium-interior] toon', e); } barStools(S.root).catch(e => console.warn('[stadium-interior] stools', e)); PPL.build(ctx, S.root, { kiosks: S.kioskSpots || [] }); applyTod(); }
     catch (e) { console.warn('[stadium-interior] build failed', e); }
   },
   update(dt, t, ctx) {

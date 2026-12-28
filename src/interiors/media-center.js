@@ -316,6 +316,13 @@ export async function load(ctx) {
   box(M.blackMetal, 2.08, .08, .1, 6.4, 2.44, D / 2); box(M.blackMetal, .06, 2.44, .1, 5.37, 1.22, D / 2); box(M.blackMetal, .06, 2.44, .1, 7.43, 1.22, D / 2);
   for (const x of [5.7, 7.1]) rod(M.chrome, [x - .25, 1.02, D / 2 - .05], [x + .25, 1.02, D / 2 - .05], .015);
   put(M.exitSign, G(new THREE.PlaneGeometry(.42, .16)), 6.4, 2.72, D / 2 - .01, 0, Math.PI, 0);
+  // movie pass 2026-12-28 (environment): a proper entrance on the inside too: bevelled walnut casing, glass vision
+  // panels in both leaves, kick plates, a teal-lit header strip, warm wall sconces and an entrance mat
+  box(M.walnut, .16, 2.62, .2, 5.29, 1.31, D / 2 - .06); box(M.walnut, .16, 2.62, .2, 7.51, 1.31, D / 2 - .06); box(M.walnut, 2.38, .18, .2, 6.4, 2.6, D / 2 - .06);
+  for (const x of [5.92, 6.88]) { box(M.screenOff, .46, 1.3, .012, x, 1.55, D / 2 - .016); box(M.blackMetal, .54, 1.38, .008, x, 1.55, D / 2 - .009); box(M.chrome, .8, .2, .012, x, .16, D / 2 - .012); }
+  box(M.ledTeal, 2.1, .035, .035, 6.4, 2.98, D / 2 - .03);
+  for (const x of [4.85, 7.86]) { box(M.blackMetal, .16, .44, .05, x, 2.1, D / 2 - .03); box(M.panelGlow, .1, .34, .03, x, 2.1, D / 2 - .07); }
+  box(M.stage, 2.4, .012, 1.4, 6.4, .006, D / 2 - .78);
 
   // --- broadcast booth (glass partition to the press room, angled window over the pitch)
   box(M.boothFloor, BX1 - BX0 + .2, .1, 2 * BZ, (BX0 + BX1) / 2 - .1, -.05, 0);

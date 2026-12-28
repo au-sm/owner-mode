@@ -6,6 +6,7 @@
 //            ceiling, windowView, envIntensity, environment, exposure, update?(dt,t,ctx), dispose() }
 // All coordinates are world space. Full documentation: design/engine-notes.md ("Interiors").
 import * as Life from './_life.js';   // build 4: people living in the rooms
+import { toonifyTree } from './_toon.js';   // movie pass 2026-12-28: painted animated-film finish (brief section 13)
 
 // Door positions follow design/brief.md section 11 (south stand = +z side, east = +x). All are walkable ground
 // outside the bowl's collision ring and at least 7 u from the existing area markers.
@@ -119,6 +120,7 @@ export function createInteriorManager(g) {
     catch (e) { console.warn('[interiors] load failed', id, e); }
     if (!room || !room.group) { await setFade(false); busy = false; g.toast('This area is closed right now.'); return false; }
     room.id = id; room.door = door;
+    try { if (room.toon !== false) toonifyTree(room.group, Object.assign({ ground: (room.spawn && room.spawn.y) || 0, detail: .5, ao: .78, aoH: 1.6 }, room.toon || {})); } catch (e) { console.warn('[interiors] toon', e); }
     try { room.life = Life.attach(room, id, ctx); } catch (e) { console.warn('[interiors] life', e); room.life = null; }   // build 4: people living in the room
     room.group.traverse(o => { o.layers.set(LAYER); });
     returnTo = { x: player.position.x, z: player.position.z, yaw: g.getYaw() };

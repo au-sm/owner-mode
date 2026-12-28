@@ -45,6 +45,7 @@ class S3 {
   constructor() { this.x = new V3(); this.v = new V3(); }
   set(p) { this.x.copy(p); this.v.set(0, 0, 0); return this; }
   step(t, st, dt) { for (const k of ['x', 'y', 'z']) [this.x[k], this.v[k]] = sd(this.x[k], t[k], this.v[k], st, dt); return this.x; }
+  stepXZY(t, stH, stV, dt) { [this.x.x, this.v.x] = sd(this.x.x, t.x, this.v.x, stH, dt); [this.x.z, this.v.z] = sd(this.x.z, t.z, this.v.z, stH, dt); [this.x.y, this.v.y] = sd(this.x.y, t.y, this.v.y, stV, dt); return this.x; }
 }
 
 /* ---------- module state ---------- */
@@ -79,6 +80,9 @@ function buildColliders() {
     if (!forced && isDyn(o)) return;
     const mat = Array.isArray(o.material) ? o.material[0] : o.material;
     if (!forced && mat && mat.transparent && mat.opacity < .5) return;
+    // movie pass: foliage (instanced tree/shrub LODs, alpha-tested leaves) is not a camera blocker. Its canopy AABB
+    // (10 x 7 x 10 u) used to collapse the drive cam onto the cart roof under the plaza olive trees.
+    if (!forced && ((mat && mat.alphaTest > 0) || /tree|palm|shrub|bush|plant|grass|leaf|foliage|hedge/i.test(o.name || ''))) return;
     const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); if (!g.boundingBox) return;
     if (o.isInstancedMesh) { if (o.count > 4000) return; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); m.premultiply(o.matrixWorld); tmp.copy(g.boundingBox).applyMatrix4(m); add(tmp, forced); } }
     else { tmp.copy(g.boundingBox).applyMatrix4(o.matrixWorld); add(tmp, forced); }
@@ -121,45 +125,82 @@ function segHit(a, b, r) {
   return best;
 }
 
-/* ---------- follow cam ---------- */
-const F = { init: false, az: new S1(), pos: new S3(), look: new S3(), fov: new S1(46), coll: new S1(1), prevOb: null };
+/* ---------- follow cam (movie pass 2026-12-28) ----------
+   Pivot = the owner (or vehicle) on a critically damped spring: horizontal 0.15 s (drive 0.08 s), vertical 0.30 s so
+   jumps, stairs and kerbs do not bob the frame. The boom hangs rigidly off the smoothed pivot, so a yaw change swings
+   the camera on an arc around the owner instead of cutting a chord. Azimuth and pitch have their own springs (walk
+   0.50 s, drive 0.45 s, mouse drag 0.07 s, eased back over 0.6 s after release). Look-ahead uses the measured,
+   smoothed velocity, so it follows where the owner actually moves and never pops when Shift or a key is pressed.
+   All springs are sub-stepped at <= 1/90 s, so 15 fps and 144 fps follow the same curve. Collision: a hard ray
+   (r 0.4) clamps the boom, a soft ray (r 0.8) starts the pull-in early; pull-in on a 0.10 s spring, release after a
+   0.35 s hold on a 0.6 s spring (no pops, no pumping past pillars). FOV: walk 28 mm -> 24 mm with speed, drive 24 mm
+   + up to 6 deg at top speed. Handheld micro-sway <= 0.1 deg (none under reduced motion). */
+const ST_MAX = 1 / 90;
+const smoothstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+const F = { init: false, az: new S1(), pt: new S1(), piv: new S3(), look: new S3(), vel: new S3(), fov: new S1(46), coll: new S1(1), prevP: new V3(), prevOb: null,
+  collHold: -9, drag: false, relT: -9, indoor: 0, swayT: 0, raw: new V3(), lastF: 1 };
 function followPose(c, dt) {
-  const ob = c.ob, drv = !!c.driving, spd = c.spd || 0, R = C.refs;
+  const ob = c.ob, drv = !!c.driving, R = C.refs;
   const isCart = drv && ob === R.cart, vmax = drv ? (ob.userData.max || 20) : 14;
-  const sprint = !drv && Math.abs(spd) > 8;
-  // WALK-IN STADIUM: under a ceiling (concourse, tunnels, lift car) the boom shortens and drops, eased by F.indoor
-  const SLy = R.stadium && R.stadium.layout; let ceil = 1e9; if (!drv && SLy) { try { ceil = SLy.ceilingAt(ob.position.x, ob.position.z, ob.position.y + .1) - ob.position.y; } catch (e) { ceil = 1e9; } }
-  F.indoor = (F.indoor ?? 0) + ((ceil < 12 ? 1 : 0) - (F.indoor ?? 0)) * Math.min(1, dt * 2.5); const ind = F.indoor;
-  const back = drv ? (isCart ? 7.5 : 9) : 6.5 - 2.3 * ind, up = drv ? 3.2 : 2.6 - .7 * ind, sh = drv ? 0 : .6;
-  let fov = mm2fov(drv ? 24 : sprint ? 24 : 28); if (drv && !RM) fov += 6 * clamp(Math.abs(spd) / vmax, 0, 1);
   const p = ob.position;
-  if (!F.init || F.prevOb !== ob || F.look.x.distanceTo(p) > 40) {           // spawn, vehicle swap, fast travel: snap
-    F.az.set(c.yaw); F.coll.set(1); F.init = true; F.prevOb = ob; F.snap = true;
+  // WALK-IN STADIUM: under a ceiling (concourse, tunnels, lift car) the boom shortens and drops, eased by F.indoor
+  const SLy = R.stadium && R.stadium.layout; let ceil = 1e9; if (!drv && SLy) { try { ceil = SLy.ceilingAt(p.x, p.z, p.y + .1) - p.y; } catch (e) { ceil = 1e9; } }
+  F.indoor += ((ceil < 12 ? 1 : 0) - F.indoor) * (1 - Math.exp(-dt * 2.5)); const ind = F.indoor;
+  const back = drv ? (isCart ? 7.5 : 9) : 6.5 - 2.3 * ind, up = drv ? 3.2 : 2.6 - .7 * ind, sh = drv ? 0 : .6 * (1 - .5 * ind);
+  const pitchIn = clamp(c.pitch || 0, -.35, 1.1);
+  if (!F.init || F.prevOb !== ob || F.piv.x.distanceTo(p) > 40) {           // spawn, vehicle swap, fast travel: snap
+    F.az.set(c.yaw); F.pt.set(pitchIn); F.piv.set(p); F.vel.set(new V3()); F.prevP.copy(p); F.coll.set(1); F.init = true; F.prevOb = ob; F.snap = true;
   }
-  const az = F.az.step(F.az.x + wrapPI(c.yaw - F.az.x), drv ? .32 : .2, dt);
+  // measured velocity of the target (teleports and dt=0 sub-steps give no velocity)
+  if (dt > 1e-5) { F.raw.subVectors(p, F.prevP).divideScalar(dt); F.raw.y = 0; if (F.raw.lengthSq() > 3600) F.raw.set(0, 0, 0); }
+  F.prevP.copy(p);
+  const azSt = F.drag ? .07 : lerp(.07, drv ? .45 : .5, smoothstep(0, .6, simT - F.relT)), ptSt = F.drag ? .06 : .2;
+  const pivH = drv ? .08 : .15, pivV = drv ? .2 : .3;
+  const n = Math.max(1, Math.ceil(dt / ST_MAX - 1e-6)), h = dt / n;
+  const pv = new V3(p.x, p.y, p.z);
+  for (let i = 0; i < n; i++) {
+    F.vel.step(F.raw, drv ? .3 : .35, h);
+    F.az.step(F.az.x + wrapPI(c.yaw - F.az.x), azSt, h);
+    F.pt.step(pitchIn, ptSt, h);
+    F.piv.stepXZY(pv, pivH, pivV, h);
+  }
+  const az = F.az.x, pt = F.pt.x, spd = Math.hypot(F.vel.x.x, F.vel.x.z);
   const bx = Math.sin(az), bz = Math.cos(az), rx = Math.cos(az), rz = -Math.sin(az);
-  const fwx = -Math.sin(c.yaw), fwz = -Math.cos(c.yaw);
-  const ahead = drv ? clamp(spd * .45, -3, 9) : spd * .12;
-  const look = new V3(p.x + fwx * ahead + rx * sh * .5, p.y + (drv ? 1.4 : 1.75), p.z + fwz * ahead + rz * sh * .5);
+  // look-ahead along the smoothed velocity (driving keeps a minimum lead along the vehicle nose when reversing slowly)
+  const lead = drv ? .42 : .14, maxLead = drv ? 9 : 2.2; let ax = F.vel.x.x * lead, az_ = F.vel.x.z * lead; const al = Math.hypot(ax, az_); if (al > maxLead) { ax *= maxLead / al; az_ *= maxLead / al; }
+  { const fwd = -(ax * bx + az_ * bz); if (fwd < 0) { const k = fwd * .7; ax += -bx * -k; az_ += -bz * -k; } }   // walking/reversing toward the lens: keep only 30% of that lead (no yaw swing)
+  const lookT = new V3(p.x + ax + rx * sh * .5, p.y + (drv ? 1.4 : 1.75), p.z + az_ + rz * sh * .5);
   // CONTROLS: mouse up/down tilts the boom (pitch 0 = default framing)
-  const pt = clamp(c.pitch || 0, -.35, 1.1), hb = back * Math.cos(pt), vb = up + back * Math.sin(pt);
-  if (pt < 0) look.y += -pt * 4;
-  const pos = new V3(p.x + bx * hb + rx * sh, p.y + vb, p.z + bz * hb + rz * sh);
-  if (F.snap) { F.pos.set(pos); F.look.set(look); F.fov.set(fov); F.snap = false; }
-  F.pos.step(pos, .12, dt); F.look.step(look, .08, dt); F.fov.step(fov, .35, dt);
-  // collision: pull the boom in toward the pivot instantly, let it out on a slower spring
+  const hb = back * Math.cos(pt), vb = up + back * Math.sin(pt);
+  if (pt < 0) lookT.y += -pt * 4;
+  let mm = drv ? 24 : lerp(28, 24, smoothstep(8.5, 13.5, spd)); let fov = mm2fov(mm);
+  if (drv && !RM) fov += 6 * Math.pow(clamp(spd / vmax, 0, 1), 1.3);
+  if (F.snap) { F.look.set(lookT); F.fov.set(fov); F.snap = false; }
+  for (let i = 0; i < n; i++) { F.look.stepXZY(lookT, .12, .16, h); F.fov.step(fov, .45, h); }
+  const P = F.piv.x, out = new V3(P.x + bx * hb + rx * sh, P.y + vb, P.z + bz * hb + rz * sh);
   // WALK-IN STADIUM: inside the lift car use a wide fixed corner camera (the 2 m car is too small for the boom)
   const SM = R.stadium && R.stadium.mod; const CLF = !drv && SM && SM.carLift ? SM.carLift(p) : null; if (CLF) { const LF = CLF, cy = LF.y;
     const cp = new V3(LF.cx - LF.ux * .78 + LF.vx * .78, cy + 2.05, LF.cz - LF.uz * .78 + LF.vz * .78), lk = new V3(LF.cx + LF.ux * 1.4 - LF.vx * .3, cy + 1.05, LF.cz + LF.uz * 1.4 - LF.vz * .3);
-    F.pos.set(cp); F.look.set(lk); F.coll.set(1); return { pos: cp, look: lk, fov: mm2fov(16) }; }
-  const pivot = new V3(p.x, p.y + (drv ? 2.2 : 2.0), p.z), out = F.pos.x.clone();
-  const f = segHit(pivot, out, .4);
-  if (f < F.coll.x) F.coll.set(f); else F.coll.step(f, .45, dt);
+    F.look.set(lk); F.coll.set(1); return { pos: cp, look: lk, fov: mm2fov(16) }; }
+  // collision: hard ray clamps, soft ray eases in early, release after a short hold
+  const pivot = new V3(p.x, p.y + (drv ? 2.2 : 2.0), p.z);
+  const fh = segHit(pivot, out, .4), fs = segHit(pivot, out, .8), tgt = Math.min(fh, fs + .15); F.lastF = fh;
+  if (tgt < F.coll.x - .01) { F.collHold = simT; for (let i = 0; i < n; i++) F.coll.step(tgt, .1, h); }
+  else if (simT - F.collHold > .35) for (let i = 0; i < n; i++) F.coll.step(tgt, .6, h);
+  if (F.coll.x > fh) F.coll.set(fh);
   const cpos = pivot.clone().lerp(out, F.coll.x); cpos.y += (1 - F.coll.x) * .8;
   cpos.y = Math.max(cpos.y, p.y + .6);
   if (ceil < 12) cpos.y = Math.min(cpos.y, p.y + Math.max(1.2, ceil - .35));   // WALK-IN STADIUM: never above a low ceiling
-  return { pos: cpos, look: F.look.x.clone(), fov: F.fov.x };
+  // handheld micro-sway (operator breathing): <= 0.1 deg, scales a little with speed, none under reduced motion
+  const look = F.look.x.clone();
+  if (!RM && !(window.__capture && window.__capture.active && !CAMOPT.captureSway)) {
+    F.swayT += dt; const amp = drv ? .035 : .05 + .05 * smoothstep(2, 14, spd);
+    const [sx, sy] = shake(F.swayT * .8, amp), d = cpos.distanceTo(look);
+    look.x += rx * sx * d * D2R; look.z += rz * sx * d * D2R; look.y += sy * d * D2R;
+  }
+  return { pos: cpos, look, fov: F.fov.x };
 }
+const CAMOPT = { captureSway: true };
 
 /* ---------- intro crane (game intro, 4.5 s) ---------- */
 const INTRO = { t: -1, curve: null, look: null, fov: null, dur: 4.5 };
@@ -214,6 +255,17 @@ function restoreReplayPose() {
 const GANTRY = new V3(0, 22, 37);
 const DIR = { plan: [], cur: null, segT: 0, mainT: 0, look: new S3(), fov: new S1(mm2fov(50)), tlook: new S3(), wipe: -1, wipeCut: false, kick: null, scorer: -1, goalT: 0, goalTm: 0, log: null, lastAtt: null, init: false, crowdTgt: null };
 const LOGKEY = 'om.cams.lastMatchLog';
+// movie pass: cut-scene segments (letterbox in) and the skippable intro segments
+const INTRO_SEGS = new Set(['matchIntro', 'establish', 'walkout', 'window', 'suite']);
+const CINE_SEGS = new Set([...INTRO_SEGS, 'replayWide', 'replayTight', 'replayLow', 'player', 'crowd']);
+// match intro: slow aerial over the night district -> over the open roof -> down into the bowl -> pitch level at the
+// tunnel mouth (walk-out angle) -> eased crane up into the broadcast gantry (blend). Centripetal CatmullRom, monotone time.
+const MATCH_INTRO = { ease: 'inout', keys: [
+  { t: 0, pos: [-175, 74, 196], look: [-10, 8, 20], mm: 24, fstop: 8 },
+  { t: .3, pos: [-92, 52, 112], look: [0, 10, 8], mm: 28, fstop: 8 },
+  { t: .56, pos: [-12, 42, 5], look: [0, 0, 6], mm: 24, fstop: 5.6 },
+  { t: .8, pos: [-7, 4.5, 21], look: [0, 1.8, 0], mm: 24, fstop: 4 },
+  { t: 1, pos: [-2, 1.7, 23.4], look: [0, 2.6, 0], mm: 24, fstop: 2.8, focus: 18 } ] };
 function nearestPlayers(bp, n, team) {
   const P = C.refs.allP || []; const L = [];
   P.forEach((p, i) => { if (team !== undefined && (i < 11 ? 0 : 1) !== team) return; L.push([p.position.distanceTo(bp), i]); });
@@ -237,8 +289,12 @@ function livePose(c, dt) {
   const L = c.live, R = C.refs, ball = R.ball.position;
   if (!DIR.init) { DIR.look.set(ball); DIR.fov.set(mm2fov(50)); DIR.tlook.set(ball); DIR.init = true; DIR.mainT = 0; }
   // interrupts: a new attack while a goal package is running -> straight back to the live main camera
-  if (L.att !== null && DIR.lastAtt === null && (RP.active || (DIR.cur && DIR.cur.type !== 'main' && DIR.cur.type !== 'walkout' && DIR.cur.type !== 'window' && DIR.cur.type !== 'suite' && DIR.cur.type !== 'establish'))) startPlan([{ type: 'main', dur: 0, wipeIn: RP.active }]);
+  if (L.att !== null && DIR.lastAtt === null) {
+    if (DIR.cur && DIR.cur.type === 'matchIntro') startPlan([{ type: 'main', blendIn: .9 }]);          // long intro: crane straight into the gantry
+    else if (RP.active || (DIR.cur && DIR.cur.type !== 'main' && !INTRO_SEGS.has(DIR.cur.type))) startPlan([{ type: 'main', dur: 0, wipeIn: RP.active }]);
+  }
   DIR.lastAtt = L.att;
+  if (DIR.skip) { DIR.skip = false; if (DIR.cur && INTRO_SEGS.has(DIR.cur.type)) startPlan([{ type: 'main', blendIn: RM ? 0 : .8 }]); }
   // wipe in progress: run it, swap the shot underneath when the screen is fully covered
   if (DIR.wipe >= 0) { DIR.wipe += dt / .2; if (!DIR.wipeCut && DIR.wipe >= .5) { DIR.wipeCut = true; DIR.cur = DIR.pending; DIR.prevSeg = DIR.cur; DIR.segT = 0; DIR.pending = null; } if (DIR.wipe >= 1) DIR.wipe = -1; }
   if (!DIR.cur) DIR.cur = { type: 'main' };
@@ -249,13 +305,14 @@ function livePose(c, dt) {
     DIR.mainT += dt;
     const quiet = L.att === null && L.cd <= 0 && !L.end && !RP.active;
     if (quiet && DIR.deferred && DIR.deferred.frames && timeToNextAttack(L) > 6.6 && DIR.mainT > 1.2) { const q = DIR.deferred; DIR.deferred = null; startPlan(replayPackage(q, 1).concat([{ type: 'main', dur: 0, wipeIn: true }])); }
-    else if (quiet && DIR.mainT > 6.5) startPlan([{ type: 'tight', dur: 2.4 }, { type: 'main' }]);
+    else if (quiet && DIR.mainT > 6.5) { DIR.cutN = (DIR.cutN || 0) + 1;                                   // alternate: tight 200 mm / low pitch-level tracking
+      startPlan(DIR.cutN % 2 && !RM ? [{ type: 'tight', dur: 2.4 }, { type: 'main' }] : [{ type: 'lowTrack', dur: 3.4 }, { type: 'main' }]); }
   }
-  RP.active = seg.type === 'replayWide' || seg.type === 'replayTight';
+  RP.active = seg.type === 'replayWide' || seg.type === 'replayTight' || seg.type === 'replayLow';
   let d = null; RP.curFrames = seg.frames || null; if (RP.active) { RP.rate = seg.rate; RP.srcT = seg.src + DIR.segT * seg.rate; d = sampleReplay(RP.srcT, RP.curFrames); }
   const first = !seg._i; seg._i = true;
   const bp = RP.active ? rpBall(d) : ball.clone();
-  const pose = { pos: new V3(), look: new V3(), fov: 50, dof: null };
+  const pose = { pos: new V3(), look: new V3(), fov: 50, dof: null, dofKey: seg };
   const tstep = DIR.wipe >= 0 && !DIR.wipeCut ? dt : dt; // springs keep running under the wipe
   switch (seg.type) {
     case 'tight': case 'replayTight': {
@@ -263,22 +320,48 @@ function livePose(c, dt) {
       const pp = RP.active ? rpObj(d, pick) : (R.allP[pick] ? R.allP[pick].position : bp);
       const tgt = bp.clone().lerp(new V3(pp.x, 1.3, pp.z), .55); tgt.y = Math.max(tgt.y, .9);
       if (first) DIR.tlook.set(tgt);
-      pose.pos.copy(GANTRY); pose.look.copy(DIR.tlook.step(tgt, RP.active ? .25 : .18, tstep)); pose.fov = mm2fov(200);
-      if (seg.type === 'replayTight') pose.dof = { mm: 200, fstop: 2.8 };
+      pose.pos.copy(GANTRY); pose.look.copy(DIR.tlook.step(tgt, RP.active ? .3 : .22, tstep)); pose.fov = mm2fov(200);
+      if (seg.type === 'replayTight') pose.dof = { mm: 200, fstop: 2.8, rackFrom: .7, rackT: .35 };
       break;
     }
     case 'replayWide': case 'behind': {
       const sx = seg.side || 1; pose.pos.set(sx * 47, 8, bp.z * .15); const tgt = bp.clone(); tgt.y = 1;
       if (first) DIR.tlook.set(tgt);
-      pose.look.copy(DIR.tlook.step(tgt, .15, tstep)); pose.fov = mm2fov(35);
-      if (seg.type === 'replayWide') pose.dof = { mm: 35, fstop: 2.8 };
+      pose.look.copy(DIR.tlook.step(tgt, .2, tstep));
+      const pu = seg.type === 'replayWide' && !RM ? ease('sine', DIR.segT / (seg.dur || 3)) : 0;   // slow push-in 35 -> 45 mm
+      pose.fov = mm2fov(35 + 10 * pu);
+      if (seg.type === 'replayWide') pose.dof = { mm: 35 + 10 * pu, fstop: 2.8 };
       break;
+    }
+    case 'replayLow': {   // reverse angle at pitch level from the far touchline, trucking with the play, 50 mm, rack focus in
+      const sx = seg.side || 1, pick = seg.carrier !== undefined ? seg.carrier : 0, pp = rpObj(d, pick);
+      const tgt = bp.clone().lerp(new V3(pp.x, 1.2, pp.z), .5); tgt.y = Math.max(tgt.y, .9);
+      if (first) { DIR.tlook.set(tgt); DIR.trk = new S1(bp.x - sx * 9); }
+      const tx = DIR.trk.step(clamp(bp.x - sx * 9, -30, 30), .6, tstep);
+      pose.pos.set(tx, 1.05, -24.3); pose.look.copy(DIR.tlook.step(tgt, .22, tstep)); pose.fov = mm2fov(50);
+      pose.dof = { mm: 50, fstop: 2, rackFrom: .45, rackT: .3 };
+      break;
+    }
+    case 'lowTrack': {    // live: low pitch-level dolly along the near touchline, slow push 35 -> 42 mm
+      if (first) { DIR.trk = new S1(clamp(bp.x + 6, -30, 30)); DIR.tlook.set(bp.clone().setY(.9)); }
+      const tx = DIR.trk.step(clamp(bp.x + 6, -30, 30), .9, dt), u = RM ? 0 : ease('sine', DIR.segT / (seg.dur || 3));
+      pose.pos.set(tx, 1.1, 24.4); pose.look.copy(DIR.tlook.step(bp.clone().setY(1), .3, dt)); pose.fov = mm2fov(35 + 7 * u);
+      break;
+    }
+    case 'matchIntro': {
+      let K = seg._K; if (!K) K = seg._K = compileSpline(MATCH_INTRO);
+      const n = K.P.length, pp = K.map(ease('inout', DIR.segT / (seg.dur || 6))), w = pp / Math.max(1, n - 1);
+      pose.pos.copy(K.pc.getPoint(clamp(w, 0, 1))); pose.look.copy(K.lc.getPoint(clamp(w, 0, 1)));
+      const mm = crScalar(K.mm, pp); pose.fov = mm2fov(mm); const fo = crScalar(K.fo, pp);
+      pose.dof = { mm, fstop: crScalar(K.fs, pp), focus: fo > 0 ? fo : 0 };
+      DIR.look.set(ball); DIR.fov.set(mm2fov(50)); break;
     }
     case 'player': {
       const p = R.allP[seg.who] || R.allP[1]; const pp = p.position;
       const ox = clamp(pp.x * .1, -3, 3), oz = 9; pose.pos.set(pp.x + ox, 1.6, clamp(pp.z + oz, -30, 30));
       const tgt = new V3(pp.x, 1.5, pp.z); if (first) DIR.tlook.set(tgt);
-      pose.look.copy(DIR.tlook.step(tgt, .12, tstep)); pose.fov = mm2fov(85); pose.dof = { mm: 85, fstop: 2.8 };
+      pose.look.copy(DIR.tlook.step(tgt, .16, tstep)); pose.fov = mm2fov(85); pose.dof = { mm: 85, fstop: 2.8, rackFrom: 2.2, rackT: .4 };
+      if (!RM) { const [hx, hy] = shake(DIR.segT, .08), dd = pose.pos.distanceTo(pose.look); pose.look.x += hx * dd * D2R; pose.look.y += hy * dd * D2R; }   // handheld
       break;
     }
     case 'crowd': return crowdPose(DIR.segT, seg.dur || 2);
@@ -304,9 +387,14 @@ function livePose(c, dt) {
       const dist = GANTRY.distanceTo(look), width = clamp(rad * 2.2 + 12, 18, 60), asp = CAM.aspect || 1.6;
       const vf = 2 * Math.atan(Math.tan(Math.atan(width / 2 / dist)) / asp) / D2R;
       pose.pos.set(GANTRY.x + clamp(look.x * .12, -5, 5), GANTRY.y, GANTRY.z); pose.look.copy(look); pose.fov = DIR.fov.step(clamp(vf, mm2fov(135), mm2fov(50)), .9, dt);
+      if (!RM) pose.fov *= 1 - .05 * ease('sine', clamp(DIR.mainT / 9, 0, 1));   // slow operator push-in while play stays on main
     }
   }
   if (seg.type !== 'main') DIR.look.step(ball, .5, dt);
+  // eased hand-off between segments that ask for it (intro -> gantry, skip); everything else is a broadcast cut
+  if (seg !== DIR.blSeg) { DIR.blSeg = seg; DIR.bl = seg.blendIn && !RM ? { t: 0, dur: seg.blendIn, pos: lastPose.pos.clone(), look: lastPose.look.clone(), fov: lastPose.fov } : null; }
+  if (DIR.bl) { const B = DIR.bl; B.t += dt; const w = ease('inout', B.t / B.dur);
+    pose.pos.lerpVectors(B.pos, pose.pos, w); pose.look.lerpVectors(B.look, pose.look, w); pose.fov = lerp(B.fov, pose.fov, w); if (B.t >= B.dur) DIR.bl = null; }
   return pose;
 }
 function crowdPose(t, dur) {
@@ -321,7 +409,7 @@ function onGoal(data) {
   const carrier = DIR.scorer;
   const side = tm === 0 ? 1 : -1;
   const g = window.__game, LV = g && g.live, avail = LV ? timeToNextAttack(LV) : 99;
-  const q = { goalT: simT, side, carrier, frames: null };
+  const q = { goalT: simT, side, carrier, frames: null, room: avail - .6 };
   if (RM) startPlan([{ type: 'main', dur: .6 }, ...replayPackage(q, 0), { type: 'main', dur: 0 }]);
   else if (avail >= 7.2) startPlan([{ type: 'main', dur: .6 }, ...replayPackage(q, 0), { type: 'player', dur: 2.2, wipeIn: true, who: DIR.scorer }, { type: 'crowd', dur: 1.8 }, { type: 'main' }]);
   else if (avail >= 3.2) {            // next attack is close: short wide replay now, the tight slow-motion later
@@ -339,9 +427,11 @@ function timeToNextAttack(L) {
 }
 // replay package for a goal: behind-goal 0.5x, then tight 0.25x f/2.8. Deferred packages carry their own frame copy.
 function replayPackage(q, deferred) {
-  const out = [], fr = q.frames || null;
-  if (q.only !== 'tight') out.push({ type: 'replayWide', dur: 3.4, wipeIn: true, src: q.goalT - 1.5, rate: .5, side: q.side, frames: fr });
-  out.push({ type: 'replayTight', dur: 2.8, wipeIn: q.only === 'tight', src: q.goalT - .5, rate: .25, carrier: q.carrier, frames: fr });
+  const out = [], fr = q.frames || null, three = q.only !== 'tight' && q.room !== undefined && q.room >= 8 && !RM;   // room = s free after the 0.6 s hold
+  // angle 1 behind the goal 0.5x (push-in), angle 2 reverse low angle 0.35x (rack focus), angle 3 tight 200 mm 0.25x f/2.8
+  if (q.only !== 'tight') out.push({ type: 'replayWide', dur: three ? 3 : 3.4, wipeIn: true, src: q.goalT - (three ? 1.4 : 1.5), rate: .5, side: q.side, frames: fr });
+  if (three) out.push({ type: 'replayLow', dur: 2.4, src: q.goalT - .95, rate: .35, side: q.side, carrier: q.carrier, frames: fr });
+  out.push({ type: 'replayTight', dur: three ? 2.6 : 2.8, wipeIn: q.only === 'tight', src: q.goalT - .5, rate: .25, carrier: q.carrier, frames: fr });
   return out;
 }
 
@@ -379,6 +469,12 @@ function bindInput() {
     else if (e.code === 'Equal') PH.mm = clamp(PH.mm * 1.15, 16, 300);
   });
   const el = C.renderer.domElement;
+  // follow cam: mouse drag makes the azimuth spring stiff, release eases it back to the soft follow over 0.6 s
+  el.addEventListener('pointerdown', e => { if (!PH.on && e.button === 0) F.drag = true; });
+  ['pointerup', 'pointercancel', 'blur'].forEach(t => addEventListener(t, () => { if (F.drag) { F.drag = false; F.relT = simT; } }));
+  // match intro cut-scene: any key or click skips to the live broadcast camera
+  const skip = () => { if (window.__capture && window.__capture.active) return; if (DIR.cur && INTRO_SEGS.has(DIR.cur.type) && window.__game && window.__game.live) DIR.skip = true; };
+  addEventListener('keydown', skip); el.addEventListener('pointerdown', skip);
   el.addEventListener('pointerdown', e => { if (!PH.on) return; PH.drag = { x: e.clientX, y: e.clientY, az: PH.az, el: PH.el, moved: false }; });
   addEventListener('pointermove', e => { if (!PH.on || !PH.drag) return; const dx = e.clientX - PH.drag.x, dy = e.clientY - PH.drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) PH.drag.moved = true; PH.az = PH.drag.az - dx * .006; PH.el = clamp(PH.drag.el + dy * .005, -.15, 1.35); });
   addEventListener('pointerup', e => {
@@ -415,6 +511,20 @@ function applyOverlay(o) {
   if (OV.pass && OV.comp === comp) { OV.pass.enabled = need; if (need) { const u = OV.pass.uniforms; u.wipe.value = o.wipe; u.fade.value = o.fade; u.box.value = o.box; } }
 }
 function letterbox(aspect) { if (!aspect) return 0; const a = CAM.aspect || 16 / 9; return a < aspect ? (1 - a / aspect) / 2 : 0; }
+
+/* ---------- letterbox easing + rack focus (movie pass) ---------- */
+const LB = new S1(0);
+function stepLetterbox(target, dt) { if (RM) { LB.set(target); return; } const n = Math.max(1, Math.ceil(dt / ST_MAX - 1e-6)); for (let i = 0; i < n; i++) LB.step(target, .45, dt / n); if (Math.abs(LB.x - target) < 2e-4 && Math.abs(LB.v) < 1e-3) LB.set(target); }
+// rack focus: when a new shot (dofKey) starts, focus begins at rackFrom x the subject distance (or where it was) and
+// pulls onto the subject on a critically damped spring (rackT s). Drives the engine's BokehPass focus (High / Cinematic).
+const FOC = { key: null, v: new S1(20) };
+function rackFocus(pose, dt) {
+  const q = pose.dof; if (!q) { FOC.key = null; return null; }
+  const tgt = q.focus || pose.pos.distanceTo(pose.look), key = pose.dofKey || q;
+  if (FOC.key !== key) { const had = FOC.key !== null; FOC.key = key; FOC.v.set(q.rackFrom ? tgt * q.rackFrom : (had ? FOC.v.x : tgt)); }
+  const n = Math.max(1, Math.ceil(dt / ST_MAX - 1e-6)); for (let i = 0; i < n; i++) FOC.v.step(tgt, q.rackT || .15, dt / n);
+  return { ...q, focus: Math.max(.5, FOC.v.x) };
+}
 
 /* ---------- DOF ---------- */
 // physical-ish circle of confusion: 1 u = 0.75 m; blur(uv) = (depth - focus) * aperture in the bokeh shader
@@ -620,8 +730,12 @@ export function buildHighlights(log, opt = {}) {
 function liveEventKick(data) {
   const from = data && data.from; DIR.kick = { window: ROOMCAM['owner-office'] && (ROOMCAM['owner-office'].window || Object.values(ROOMCAM['owner-office'])[0]), balcony: ROOMCAM.suites && (ROOMCAM.suites.balcony || Object.values(ROOMCAM.suites)[0]) };
   DIR.init = false; RP.frames = []; RP.active = false; DIR.lastAtt = null; DIR.deferred = null;
-  const first = from === 'locker-room' ? { type: 'walkout', dur: 3.2 } : from === 'owner-office' ? { type: 'window', dur: 3 } : from === 'suites' ? { type: 'suite', dur: 3 } : { type: 'establish', dur: 3 };
-  startPlan(RM ? [{ type: 'main' }] : [first, { type: 'main' }]);
+  // movie pass: the default opener is the full match intro (aerial -> roof -> bowl -> tunnel mouth), timed to end ~0.7 s
+  // before the first scripted attack (2.4..7.5 s). Room openers keep their own short shots. All hand off on an eased crane.
+  const g = window.__game, avail = g && g.live ? timeToNextAttack(g.live) : 99;
+  const first = from === 'locker-room' ? { type: 'walkout', dur: 3.2 } : from === 'owner-office' ? { type: 'window', dur: 3 } : from === 'suites' ? { type: 'suite', dur: 3 }
+    : avail >= 3.1 ? { type: 'matchIntro', dur: clamp(avail - .7, 2.4, 7.5) } : { type: 'establish', dur: 3 };
+  startPlan(RM ? [{ type: 'main' }] : [first, { type: 'main', blendIn: first.type === 'matchIntro' ? 1.4 : 1.0 }]);
   DIR.log = { opp: data && data.opp, from: from || null, t0: simT, goals: [], capture: !!(window.__capture && window.__capture.active), seed: (window.__capture && window.__capture.active && +new URLSearchParams(location.search).get('capture')) || null, end: null, ft: null };
 }
 
@@ -637,6 +751,10 @@ export default {
   get matchLog() { return DIR.log; },
   get director() { return { seg: DIR.cur ? DIR.cur.type : null, wipe: DIR.wipe, replay: RP.active, frames: RP.frames.length }; },
   get photo() { return PH.on; },
+  /** test hook: follow/letterbox/focus internals (read-only numbers) */
+  get debug() { return { simT, box: LB.x, focus: FOC.v.x, coll: F.coll.x, hit: F.lastF, az: F.az.x, drag: F.drag, boxes: COL.boxes.length, seg: DIR.cur && DIR.cur.type, segDur: DIR.cur && DIR.cur.dur }; },
+  segHit(a, b, r = .4) { return segHit(arr(a), arr(b), r); },
+  get _col() { return COL; },
   /** a scripted camera shot (shot list / bookmark) placed the camera within the last tick */
   get shotActive() { return shotTick >= tickN - 1 && shotTick > 0; },
   setPhoto(on) { photoToggle(!!on); },
@@ -711,12 +829,17 @@ export default {
       if (RP.active) RP.active = false; if (DIR.init) liveSnap();
       if (c.mode === 'follow') { const p = followPose(c, dt); blendTo('follow', blend.mode === 'intro' ? 0 : 1.1); pose = blended(p, dt); }
       else if (c.mode === 'intro') { if (RM) return false; blendTo('intro', 0); pose = introPose(c, dt); }
-      else if (c.mode === 'drone') { blendTo('drone', 0); F.init = false; const f = mm2fov(35); if (Math.abs(CAM.fov - f) > 1e-3) { CAM.fov = f; CAM.updateProjectionMatrix(); } lastPose.look.copy(c.camLook); return false; }
-      else if (c.mode === 'interior') { F.init = false; blendTo('interior', 0); if (HOLD.pose) pose = HOLD.pose; else { lastPose.look.copy(c.camLook); return false; } }
+      else if (c.mode === 'drone') { stepLetterbox(0, dt); want.overlay.box = LB.x > 1e-3 ? LB.x : 0; blendTo('drone', 0); F.init = false; const f = mm2fov(35); if (Math.abs(CAM.fov - f) > 1e-3) { CAM.fov = f; CAM.updateProjectionMatrix(); } lastPose.look.copy(c.camLook); return false; }
+      else if (c.mode === 'interior') { F.init = false; blendTo('interior', 0); if (HOLD.pose) pose = HOLD.pose; else { stepLetterbox(0, dt); want.overlay.box = LB.x > 1e-3 ? LB.x : 0; lastPose.look.copy(c.camLook); return false; } }
       else return false;
     }
-    if (!pose) return false;
-    want.dof = pose.dof || null;
+    if (!pose) { stepLetterbox(0, dt); return false; }
+    // letterbox: 2.39:1 eases in for cut-scenes (game intro, match intro, replays, player/crowd cams, press hold), out for play
+    const seg = c.mode === 'live' && c.live ? (DIR.pending || DIR.cur) : null;
+    const cine = c.mode === 'intro' || (seg && CINE_SEGS.has(seg.type)) || (c.mode === 'interior' && HOLD.pose);
+    stepLetterbox(cine && !PH.on ? letterbox(2.39) : 0, dt);
+    want.overlay.box = LB.x > 1e-3 ? LB.x : 0;
+    want.dof = rackFocus(pose, dt);
     place(pose, c);
     return true;
   },

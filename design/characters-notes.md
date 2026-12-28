@@ -109,3 +109,70 @@ source (T.m) and as the fallback if any Rocketbox file fails to load (then the o
   unchanged exit position. main.js still hides the player group while driving; only the rig moved.
 - Known: GTAO (render.js, radius 1.6) darkens the gaps between kit and skin (shorts hems, waist, armpits) on High;
   with GTAO off the kits are clean. Hard flood/sun shadows inside the match make overlapping players read very dark.
+
+## Movie pass 2026-12-28: cartoon people, variety, smooth motion (game-character-animator)
+Backup of my files before this pass: `src_backup_pre_movie_chars/` (characters.js, stadium-people.js, npc-roster.js,
+stadium-interior.js, interiors/). Shots: `shots/movie/characters/` (before/after, variety_*, closeup_*, crowd_*).
+
+### Style switch
+- Default `STYLE = 'cartoon'`: Quaternius Universal Base Characters (CC0, already on disk) + UAL1 clips. The Rocketbox GLBs
+  are not loaded. `?people=real` or `window.PEOPLE_STYLE = 'real'` (set before main.js loads) restores the Rocketbox path unchanged.
+- Toon shading on body, hair, shoes and accessories: MeshStandard/Physical are kept (IBL, point, spot and area lights
+  still work). Only the direct diffuse term goes through a soft 3-step ramp (`omToon`). Specular and sheen keep the physical
+  dotNL, so grazing GGX cannot blow up. A rim term is added (`omRimK` = .55), and normal maps run at 30 %.
+- Inverted-hull outline (body only, shares the body uniforms and cloth deformation, polygon offset 5/10). It is on for
+  High/Cinematic, LOD0, 4.5–18 u from the camera (7–18 u for the owner) and never in the crowd bake.
+- Female base mesh fix: the tiptoe foot is collapsed into the ankle, and the female wears the male shoe re-based onto her
+  foot/ball bones (`shoesFrom`). This removes the old heel spike (fix list N8).
+
+### Variety (deterministic per seed)
+- Height .92–1.08 (players .95–1.05), width .95–1.06 (root x, sqrt on z), head scale 1.08–1.20 (players 1.06–1.14) on the Head bone.
+- 8 skin tones (`SKIN8`), 11 hair colours (black to grey), 10 male and 8 female hair sets. GLB hair is combined with code-built
+  `curly`, `pony` and `cap` meshes.
+- Accessories built in code and attached rigidly to bones (Head / spine_03): glasses (24 %), backpack (20 %, public only),
+  lanyard (staff, stewards, vendors, half the media), headset (the other half of the media).
+- Clothes: 21 tops and 12 bottoms (realistic plus a few brights), 8 shoe colours. Outfits from interiors keep the designer
+  jacket ~45 % of the time and otherwise use an HSL-shifted variant. Pants, hair and hair colour are re-rolled 40–60 %.
+- `distinct()`: every person is the least similar of up to 7 seeded candidates against the last 14 people made.
+  So neighbours and everyone in one room differ (media centre: 17 seated people, all different).
+- Players: the same kit per team, with different skin, hair, hair colour, height, width and head per player.
+- Crowd impostors: 6 baked variants (was 4), with neighbouring seats always on different variants. The per-instance
+  shirt/skin/trousers tint now includes skin (8 tones).
+
+### Motion (visual layer, game Groups untouched)
+- `follow()` per wrapped person:
+  - Velocity is low-passed (owner tau .09 s, fans .2 s, players .12 s) with position correction. The rig offset is
+    clamped (owner .5 u, fans .55 u, players .38 u) and is 0 while seated.
+  - Heading is critically damped and rate limited by speed (owner 11 to 6 rad/s, fans 6.5 to 4.5 rad/s).
+  - The owner faces his real travel direction.
+  - Lean into turns (max 7.5 deg), and pitch on acceleration and braking.
+  - Animation speed (blend weights and playback rate) uses the filtered speed. reduced-motion: no lean.
+- `avoid()`: district pedestrians use anticipatory separation (closest approach within 1.2 s, radius .9 u) from each other
+  and from the owner. They step around each other visually and do not walk through.
+- `npcHead()`: heads and necks of NPCs, interior people and concourse people turn toward the owner within 5.5 u and
+  +-115 deg. When idle, they glance around now and then. LOD0 only.
+- Vehicles: traffic bodies turn through the 90-degree loop corners (critically damped, about .6 s). Bodies pitch on
+  acceleration/braking and roll in turns. Wheels, flares and headlight pools follow the smoothed body. The driven car is not smoothed or tilted.
+- stadium-people.js: rate-limited turns (curved corners), slow down in sharp turns, per-person pace drift, and idle
+  neighbours turn to face each other and chat.
+
+### Numbers (headless Chromium, Metal, 1440x900, same session, real -> cartoon; shots/movie/characters/perf_real_vs_cartoon.json)
+- fps (calls / tris): walk High 89.7 -> 90.8 (253 -> 276 / 820K -> 955K); walk Cinematic 32.1 -> 31.5 (390 -> 524 / 1.62M -> 2.12M);
+  walk Low 85.8 -> 92.5 (112 -> 109); Medium 91.7 -> 91.2 (132 -> 143); match High 86.0 -> 84.8 (454 -> 432 / 3.33M -> 3.39M). Boot 3.6 -> 3.8 s, characters init 1.36 -> 1.49 s.
+- Owner (W, S reverse, A, stop, Shift+W, D): max body yaw rate 1683 -> 472 deg/s, max per-frame yaw-rate jump 893 -> 241,
+  p95 visual acceleration 742 -> 100 u/s2, max blend-weight rate 30.5 -> 17.6 /s, lean up to 7.2 deg.
+- Pedestrians (8 s, 32 fans): max yaw rate 2676 -> 385 deg/s, pairs closer than .55 u 0 -> 0 frames (anticipatory), gait phase sync .24 -> .08.
+- Match players: p99 yaw rate 3054 -> 489 deg/s. All 32 district fans have distinct looks (20 tops, 16 hair sets); 22/22 players distinct.
+
+### INTEGRATOR TODO (movie pass)
+Nothing in main.js is required. The visual layer works from the Groups' positions. Optional items, in order of value:
+1. Owner start/stop ramp (gameplay feel, top speeds unchanged). In main.js `tick()`, the walk branch sets
+   `spd=((keys.ShiftLeft||keys.ShiftRight)?14:7.5)` / `else spd=0`. Replace it with a target, `const tgt=f||sx?(shift?14:7.5):0;
+   spd+=(tgt-spd)*(1-Math.exp(-dt/.12));` and keep `if(Math.abs(spd)<.05)spd=0`. Also make the move use `spd` as it does now.
+   Ask the user first, because this changes how input feels (about 0.25 s to full speed).
+2. `ctx.characters.setOwnerMotion({vx,vz,speed,dt})` exists (it stores the intent only). It is not needed today. If item 1
+   is done, nothing else is required.
+3. Remove the legacy `swing(player.userData, sw)` / `swing(u, s)` calls for wrapped people (they animate hidden boxes; tiny CPU).
+4. Traffic `g.rotation.y=[...][side]` snaps at the corners. characters.js now turns the body visually. A true curved
+   corner path in `loopPos` would also round the position (gameplay-neutral). Optional.
+5. Default style is cartoon. If the art direction changes back, add `?people=real` or set `window.PEOPLE_STYLE='real'` in index.html before main.js.

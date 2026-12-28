@@ -72,3 +72,52 @@ Fields:
 - Line topics: win, draw, loss, rich, broke, happy, unhappy, first, any.
 - Reactions: nod, wave, cheer, clap, selfie, phone, serve, leave.
 - Avatars: business, guest, reporter, physio, staff, vendor, fan, pedestrian, home, away.
+
+## Movie pass 2026-12-28: cartoon set, sophisticated architecture, real front doors (environment artist)
+User direction: "make cartoon style, but make all the buildings and facilities to be sophisticated", "quality is too low", "there is no door in the front" (media center). The art rules are in design/brief.md section 13.
+Backup: `src_backup_pre_movie_env/` (world.js, stadium-interior.js, stadium-layout.js, interiors/*, brief.md, environment-notes.md). Shots: `shots/movie/env/{before,after}/`.
+
+### What changed
+- **New `src/interiors/_toon.js`:** `toonify(mat, opts)` / `toonifyTree(root, opts, skip)`. It chains onto any MeshStandard/Physical material and keeps the earlier patches (world UVs, facades, baked `aLight`, wet roads).
+  - Texture detail is mixed toward the texture's own top-mip average (`detail` 0.28 to 0.55).
+  - Painted key ramp, contact AO above `uGround`, brush variation, normal maps at 30 %, softer specular, and an optional shader `tint` that survives map loads.
+  - People (SkinnedMesh, or any ancestor with `userData.role`), emissive-mapped screens and signs, mirror metals and transparent glass are skipped.
+- **world.js:**
+  - The toon pass runs on all opaque world materials, LOD GLB props and trees, and the pitch. The stucco palette is richer (STUCCO / OFFICE_PAL).
+  - Office towers, the marketing tower, the sponsorship office and the VIP pavilion use `M.curtain` (`CURTAIN_GLSL`), a painted curtain wall with 4 seeded bay styles: ribbon, full grid, deep punched and framed double bays. It has mullions, transoms, spandrels, painted sky-reflection glass, blinds and warm night rooms.
+  - `officeDress()` adds rounded corner piers, floor ledges or vertical fins (by style), a bevelled crown with a lit reveal, a louvred plant screen and an optional spire. The photo facade sets Facade021A/022A/024A are no longer created.
+  - Stadium facade (`facadeLayers`): a 2-step stone plinth inside the facade collision band (k 1.118–1.2), a projecting canopy at y 5.6–5.95 (k to 1.275) with a warm soffit strip and a teal nose line, and slab ledges at y 9.9 and 14.2. Gates, lift bridges, stair towers and door portals are skipped. The glazing gets 2.1 m mullions, slab transoms and a painted teal gradient (`glassMull`). Fins are removed within 4.4 m of a door portal.
+  - Door portals (`buildPortals`, `doorSet`) sit at every `DOORS` entry: the same spot as the interior manager's marker, 1.6 u behind the trigger, facing the approach.
+    - Each has bevelled stone jambs and head, a lit sign on the head (dressing atlas), a canopy with 3 downlights, tie rods and a teal nose, a double glass door with push bars, pull handles, transom and sidelights, lit-lobby glass, sconces, planters with clipped shrubs, and a 2-step granite threshold of 8 cm total.
+    - The media center gets a clad entrance block in front of the stadium glass. The others get return walls and a roof cap.
+    - The interior manager's placeholder slabs (`interior-doors` children) are hidden with `layers.disable(0)`. They and their triggers are untouched.
+  - District:
+    - Box office: rounded roof slab with a teal fascia, 4 service windows with counters, hoods, numbers and speakers, a lit TICKETS sign on posts, and the BOX OFFICE board on the side.
+    - Kiosks: rounded roof cap, striped awnings, bevelled counters with light tops, menus on both sides, an A-frame chalkboard, pendants and a lit name sign.
+    - Club store: rounded crown band, lit fascia, canopy with downlights, glass entrance doors, and 8 kit banners on brackets.
+    - Corner piers and plinths (`dressBox`) on the ticket office, kiosks, store, VIP, parking and training buildings. The stadium gate has rounded columns and a beam with a soffit light.
+  - Plaza: an inlaid compass medallion at (0, 82) and a cream border band at the lawn edge (shader only).
+  - Night floods: the stylized haze cone from cinematics TODO 4 (rim-weighted, `pow(vL, 1.6)` from the lamp, near-lens fade).
+- **Interiors (`interiors/index.js`):** every room is toonified on load (ground = spawn y, detail 0.5, ao 0.78). Opt out with `room.toon = false`, or tune with `room.toon = {...}`.
+  - `media-center.js`: the inside of the entrance is now a proper door (walnut casing, vision panels, kick plates, a teal header strip, warm sconces and a mat).
+- **stadium-interior.js:** the concourse is toonified after build (before the people and stools are added).
+
+### Untouched
+Collision, floors, stairs, lifts, `stadium-layout.js` (no edits), every trigger, door, seat and AREA position, the golf cart, and the ad text/canvas.
+New solid-looking geometry is either inside existing footprints or inside the facade collision band, above head height (canopies at 4.95 m or higher), or flush (the thresholds are 8 cm).
+The free-standing portals for the office, locker room and suites have no colliders, the same as the old door slabs. They are slim: 4.6 x 1.6 m.
+
+### Requested assets (not downloaded)
+- A stylized (painted, non-photo) CC0 tree/shrub set, such as a low-noise canopy with clustered leaf cards. The scanned island_tree / jacaranda GLBs are the remaining photoreal element in the cartoon set.
+- A stylized CC0 bench, bin and street-lamp set (the current ones are photo-scanned).
+- Optional: a CC0 hand-painted brush/grain texture (256 px tileable) to replace the procedural brush noise in `_toon.js`.
+
+### INTEGRATOR TODO (movie pass, environment)
+Nothing in main.js, index.html, render.js or cameras.js is required for the new look. The items are in order of value.
+1. **tools/smoke.py: entered:false for media-center and suites is a test bug, not a game bug.** The interiors loop visits doors in the order office, locker-room, media-center, suites. For `locker-room` it `continue`s without exiting, so it can do the walk-out later. The player is still inside the locker room when the script teleports to (29, 49) and presses E. E then talks or uses the locker-room triggers and never reaches a door, so the media center and suites time out after 30 s. smoke2.py (which exits every room) and my harness enter both rooms every time. Fix: visit the locker room last.
+   ```python
+   DOORS = {'owner-office': (-14, 53), 'media-center': (29, 49), 'suites': (72, 9), 'locker-room': (5, 46)}
+   ```
+   Alternatively, keep the order and exit before the next door (`if __game.interiors.active: __game.interiors.exit()` plus a wait) everywhere except the last room.
+2. **render.js, stylized grade (cameras TODO 3):** the world now relies on it for its final saturation and ink lines. Without the grade the cartoon set reads a little pale under AgX. With `outline` on, the painted building creases (piers, crowns, canopies) pick up the tinted ink line. No extra hook is needed.
+3. **Optional, main.js:** the store door at (46, 72) and the box-office windows are visual only (not enterable). No trigger is wanted unless the user asks.

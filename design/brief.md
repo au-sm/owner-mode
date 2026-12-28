@@ -162,3 +162,25 @@ Asset paths after optimization (assets/):
 - textures/<Name>/{color,normal,roughness,ao}.jpg  (Name from PLAN.md)
 - models/<id>.glb (Poly Haven, textures embedded, resized for budget)
 - characters/*.glb and animations/*.glb (Quaternius)
+
+## 13. CARTOON OVERRIDE (2026-12-28, supersedes section 12 PHOTOREAL)
+
+User direction: "make cartoon style, but make all the buildings and facilities to be sophisticated". Earlier notes were "quality is too low" and "there is no door in the front" (the media center).
+The target is an original, high-end animated-feature film set: stylized surfaces on architecture that is detailed and believable. It is not a toy town, low-poly, or candy colours, and it does not imitate any existing game or film. Every agent applies this section first. Section 12 still applies only where this section is silent (asset paths, budgets).
+
+- **Palette (rich, tasteful, warm-biased):** stucco is sand #E9CFA3, terracotta #D9835F, cream #F1E4CB, ochre #E5B25D, blush #E7BFAE, chalk #F4EFE6, butter #F0D791, sage #B4C7B2, rust #C97F63 and powder blue #A9BFD0. Office spandrels are stone #D8C8AE, sage #9FB2A4, slate #62778C, clay #C4906F, navy #34445C and bronze #B59F7A. Club accents stay teal #17C3B2, gold #FFC857, navy #1B2540 and coral #FF5D5D. Shadows lean lavender or navy and are never black. Saturation comes from paint, not from neon.
+- **Materials:** clean painted surfaces with soft gradients and a subtle hand-painted feel.
+  - Photo PBR sets stay loaded, but their detail is toned down to about 30–50 % toward the texture's own average colour. Normal maps run at 30 % and specular is softer. A gentle low-frequency brush variation is added. The shared shader patch is `src/interiors/_toon.js` (`toonify`, `toonifyTree`).
+  - Signs, menus and banners are canvas-painted (lit atlases).
+  - Glass is painted: a sky gradient and soft diagonal streaks behind crisp mullions. It is not a mirror.
+  - Office towers use the procedural painted curtain wall (`CURTAIN_GLSL`) in place of the photo facade sets.
+- **Shape language:** bevelled edges and rounded corners on hero architecture (RoundedBoxGeometry piers, crowns, canopies, counters). Silhouettes are chunky and readable, built from layers: plinth, canopy, slab ledges, crown. Fine detail is real geometry where it is seen up close (door frames, push bars, handles, sconces, menus, awnings with stripes and valances). It is shader-painted where it is seen from afar (mullions, spandrels, blinds).
+- **Lighting:** there is no direct sun. This is the user's standing rule, so the default TOD stays `'nosun'` and `?tod=golden` is for capture only. Form comes from the sky and hemi light plus painted shading baked into the materials:
+  - A fixed painted key ramp on the world normal, from the plaza side (south-west, high), in 3 soft steps of 0.80, about 0.93 and 1.05.
+  - A soft contact-AO band 0 to 2.4 m above the floor, mostly on walls.
+  - Tops are slightly brighter.
+  - Warm practicals: canopy soffit strips, crown reveals, sconces and pendants (`M.warmLight`), scaled by night from 0.55 to 3.15.
+  - Lit-lobby door glass, so every entrance glows at dusk.
+- **Entrances:** every enterable building or room has a clear front door. Each has a framed double glass door with push bars and pull handles, a transom, a lit sign over the door, a canopy with downlights, sconces, planters, and a two-step 8 cm granite threshold. The stadium has gates, turnstiles and canopies.
+- **Post (owned by the integrator/render.js):** the cameras agent's stylized animated-film grade (Neutral tone mapping, soft bloom, light vignette, no grain or chromatic aberration, a thin tinted ink outline on High/Cinematic, aerial depth fog).
+- **Never:** imitate another game's or film's look, characters, logos, map or UI. No noisy photo grime on hero surfaces. No black outlines on architecture from geometry (the post outline is tinted and fades with distance).

@@ -177,7 +177,7 @@ const loopPos=s=>{s=((s%1040)+1040)%1040;const L=260,o=127;if(s<L)return[-130+s,
 
 // player + cart
 const LEGG=new THREE.CylinderGeometry(.13,.11,.95,8),SHOEG=new THREE.BoxGeometry(.2,.12,.34),ARMG=new THREE.CylinderGeometry(.09,.08,.8,8),HANDG=new THREE.SphereGeometry(.09,8,6),TORSOG=new THREE.CylinderGeometry(.34,.26,.95,10),HEADG=new THREE.SphereGeometry(.25,14,10),HAIRG=new THREE.SphereGeometry(.265,14,8,0,Math.PI*2,0,Math.PI*.45);
-const swing=(u,s)=>{u.legs[0].rotation.x=s;u.legs[1].rotation.x=-s;if(u.arms){u.arms[0].rotation.x=-s*.8;u.arms[1].rotation.x=s*.8}};
+const swing=(u,s)=>{if(u.rig)return;u.legs[0].rotation.x=s;u.legs[1].rotation.x=-s;if(u.arms){u.arms[0].rotation.x=-s*.8;u.arms[1].rotation.x=s*.8}};
 const player=person(0x1b2540,0x1b2540,0xc98d6a,0x2a1a10),legs=player.userData.legs;box(.24,.7,.04,0xffffff,0,1.62,-.3,0,player);box(.08,.55,.05,0xff5d5d,0,1.6,-.33,0,player);
 scene.add(player);player.position.set(0,0,112);tag('player');player.name='player';player.userData.role='player';
 const cart=new THREE.Group();box(2.2,.8,3.6,0xf4f1ea,0,.8,0,0,cart);box(2,.9,.6,0x17c3b2,0,1.5,.5,0,cart);box(2.3,.12,2.6,0x17c3b2,0,2.6,.2,0,cart);
@@ -331,9 +331,11 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type==='t
  if(k==='KeyV'&&!interiors.active)toggleCam();if(k==='KeyE')interact();if(k==='KeyF')toggleCart();if(k==='KeyM')openMap();if(k==='KeyN')playMatch();const SIM=MODS['stadium-interior'];if(/^Digit[1-7]$/.test(k)&&SIM&&!driving&&!interiors.active&&SIM.inCar(player.position))SIM.select(+k.slice(5)-1,player.position);
  if(k==='Space'&&!driving&&!air&&!SIT.on&&!interiors.busy()&&!(SIM&&SIM.inCar(player.position)&&SIM.state&&SIM.state.state==='moving')){air=true;vy=interiors.active?6.4:JUMP_V;gy=player.position.y;bus.emit('playerJump',{})}});
 // CONTROLS: drag on the 3D view to turn the camera
-addEventListener('pointerdown',e=>{if(e.target.tagName==='CANVAS'&&!open()&&e.button===0)mdrag={x:e.clientX,y:e.clientY}});
-addEventListener('pointermove',e=>{if(!mdrag)return;camYaw-=(e.clientX-mdrag.x)*.006;camPitch=clamp(camPitch+(e.clientY-mdrag.y)*.005,-.35,1.1);mdrag.x=e.clientX;mdrag.y=e.clientY});
-['pointerup','pointercancel','blur'].forEach(t=>addEventListener(t,()=>{mdrag=null}));
+// MOVIE PASS: drag fling inertia (coasts ~0.16 s) + auto-recenter held off for 0.8 s after a drag, then eased back in
+let camYawVel=0,lastDragT=-9,dragHist=[];const ss01=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+addEventListener('pointerdown',e=>{if(e.target.tagName==='CANVAS'&&!open()&&e.button===0){mdrag={x:e.clientX,y:e.clientY};camYawVel=0;dragHist=[]}});
+addEventListener('pointermove',e=>{if(!mdrag)return;const d=-(e.clientX-mdrag.x)*.006;camYaw+=d;camPitch=clamp(camPitch+(e.clientY-mdrag.y)*.005,-.35,1.1);mdrag.x=e.clientX;mdrag.y=e.clientY;const n=performance.now();dragHist.push([n,d]);while(dragHist.length&&n-dragHist[0][0]>90)dragHist.shift()});
+['pointerup','pointercancel','blur'].forEach(t=>addEventListener(t,()=>{if(mdrag){const n=performance.now(),h=dragHist.filter(q=>n-q[0]<90),rm=matchMedia('(prefers-reduced-motion: reduce)').matches;camYawVel=rm||h.length<2?0:clamp(h.reduce((a,q)=>a+q[1],0)/Math.max(.016,(n-h[0][0])/1000),-6,6);lastDragT=clock.now()/1000}mdrag=null}));
 addEventListener('keyup',e=>keys[e.code]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
 document.querySelectorAll('#pad [data-key]').forEach(b=>{const k=b.dataset.key,on=v=>e=>{e.preventDefault();keys[k]=v};b.addEventListener('pointerdown',on(true));['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t,on(false)))});
 $('#tE').onclick=interact;$('#tF').onclick=toggleCart;
@@ -606,11 +608,14 @@ let last=clock.now();const camLook=new THREE.Vector3(0,4,0);engine.focusTarget=c
 function frame(now){if(!clock.capture)tick(clock.now());requestAnimationFrame(frame)}
 function tick(now,opt){const dt=Math.min(.05,(now-last)/1000),t=now/1000;const raw=Math.min(.5,(now-last)/1000);last=now;if(cine>0){cine-=raw;if(cine<=0){document.body.classList.remove('cine');if(drone)toggleCam();toast('Press P for jobs on your phone. V for the drone view.')}}
 let busy=!!open()||!!live||cine>0||interiors.busy(),f=busy?0:((keys.KeyW||keys.ArrowUp)?1:0)-((keys.KeyS||keys.ArrowDown)?1:0),tr=busy?0:((keys.KeyA||keys.ArrowLeft)?1:0)-((keys.KeyD||keys.ArrowRight)?1:0),sx=-tr;
+ if(!mdrag&&camYawVel){camYaw+=camYawVel*dt;camYawVel*=Math.exp(-dt/.16);if(Math.abs(camYawVel)<.02)camYawVel=0}   // MOVIE PASS: fling coast
+ const rc=ss01((t-lastDragT-.8)/.7);   // MOVIE PASS: no auto-recenter for 0.8 s after a drag, then eases back in over 0.7 s
  if(SIT.on){if(SIT.state==='seated'&&(f||tr))standUp();f=tr=sx=0;spd=0;updSit(dt)}
- if(driving){spd+=f*veh.userData.max*.8*dt;spd*=Math.pow(.55,dt);spd=clamp(spd,-10,veh.userData.max);yaw+=tr*dt*1.9*clamp(spd/8,-1,1);mvYaw=yaw;if(!mdrag){let e=yaw-camYaw;e=Math.atan2(Math.sin(e),Math.cos(e));camYaw+=e*Math.min(1,dt*(Math.abs(spd)>1?2.2:.4));camPitch-=camPitch*Math.min(1,dt*(Math.abs(spd)>1?1.5:.3))}}else{ // CONTROLS: mouse-drag look while driving, eases back behind the vehicle
+ if(driving){spd+=f*veh.userData.max*.8*dt;spd*=Math.pow(.55,dt);spd=clamp(spd,-10,veh.userData.max);yaw+=tr*dt*1.9*clamp(spd/8,-1,1);mvYaw=yaw;if(!mdrag){let e=yaw-camYaw;e=Math.atan2(Math.sin(e),Math.cos(e));camYaw+=e*(1-Math.exp(-dt*(Math.abs(spd)>1?2.2:.4)*rc));camPitch-=camPitch*(1-Math.exp(-dt*(Math.abs(spd)>1?1.5:.3)*rc))}}else{ // CONTROLS: mouse-drag look while driving, eases back behind the vehicle
    // CONTROLS: camera-relative movement, owner turns to face where they run
-  if(f||sx){const c=camYaw,dx=-Math.sin(c)*f+Math.cos(c)*sx,dz=-Math.cos(c)*f-Math.sin(c)*sx;mvYaw=Math.atan2(-dx,-dz);let d=mvYaw-yaw;d=Math.atan2(Math.sin(d),Math.cos(d));yaw+=d*Math.min(1,dt*14);spd=((keys.ShiftLeft||keys.ShiftRight)?14:7.5);
-   if(!mdrag&&f>=0){let e=yaw-camYaw;e=Math.atan2(Math.sin(e),Math.cos(e));camYaw+=e*Math.min(1,dt*(f>0?1.6:.5))}}else spd=0;
+  if(f||sx){const c=camYaw,dx=-Math.sin(c)*f+Math.cos(c)*sx,dz=-Math.cos(c)*f-Math.sin(c)*sx;mvYaw=Math.atan2(-dx,-dz);let d=mvYaw-yaw;d=Math.atan2(Math.sin(d),Math.cos(d));yaw+=d*Math.min(1,dt*14);
+   if(!mdrag&&f>=0){let e=yaw-camYaw;e=Math.atan2(Math.sin(e),Math.cos(e));camYaw+=e*(1-Math.exp(-dt*(f>0?1.6:.5)*rc))}}
+  { const tgt=(f||sx)&&!SIT.on?((keys.ShiftLeft||keys.ShiftRight)?14:7.5):0;if(busy)spd=0;else spd+=(tgt-spd)*(1-Math.exp(-dt/.12));if(Math.abs(spd)<.05)spd=0 }   // MOVIE PASS: start/stop ramp (tau .12 s), top speeds unchanged
   if(interiors.busy()){air=false;vy=0}else if(air&&interiors.active){vy-=20*dt;player.position.y+=vy*dt;if(player.position.y<=gy){player.position.y=gy;air=false;vy=0;bus.emit('playerLand',{})}}}
  const ob=driving?veh:player,rad=driving?1.8:.6,mx=ob.position.x-Math.sin(mvYaw)*spd*dt,mz=ob.position.z-Math.cos(mvYaw)*spd*dt;
  const foot=!driving&&!interiors.active; // WALK-IN STADIUM: on foot in the district/bowl -> 3D walkable model
@@ -620,7 +625,7 @@ let busy=!!open()||!!live||cine>0||interiors.busy(),f=busy?0:((keys.KeyW||keys.A
    if(Math.hypot(p.x-ox,p.z-oz)<spd*dt*.3){const st=spd*dt; // wall/rail slide: try turning the step up to 80 deg either way
     for(const k of [.35,-.35,.7,-.7,1.05,-1.05,1.4,-1.4]){const a=mvYaw+k,x=ox-Math.sin(a)*st*Math.cos(k),z=oz-Math.cos(a)*st*Math.cos(k);if(footFree(p,x,z,tol)&&!ledge(x,z)){p.x=x;p.z=z;break}}}
    // UNSTUCK: input held but not moving for .6 s -> hop to the nearest free floor spot, preferring the way you are pushing
-   if(!air&&Math.hypot(p.x-ox,p.z-oz)<spd*dt*.15){STUCK+=dt;if(STUCK>.6){STUCK=0;let best=null,bs=1e9;
+   if(!air&&(f||sx)&&Math.hypot(p.x-ox,p.z-oz)<spd*dt*.15){STUCK+=dt;if(STUCK>.6){STUCK=0;let best=null,bs=1e9;
     for(const r of [.5,.9,1.4,2])for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=p.x-Math.sin(a)*r,z=p.z-Math.cos(a)*r,fl=SL.floorAt(x,z,p.y+SL.STEP);
      if(fl===null||fl>p.y+SL.STEP||fl<p.y-SL.STEP||blockedFoot(x,z,fl,SL.STEP))continue;let da=Math.abs(Math.atan2(Math.sin(a-mvYaw),Math.cos(a-mvYaw)));const sc=da*2+r-(fl-p.y);if(sc<bs){bs=sc;best=[x,fl,z]}}
     if(best)p.set(best[0],best[1],best[2])}}else STUCK=0}else STUCK=0;

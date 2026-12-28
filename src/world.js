@@ -5,6 +5,9 @@
 // Notes, budgets and hooks: design/environment-notes.md
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SL from './stadium-layout.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { toonify } from './interiors/_toon.js';   // movie pass 2026-12-28: painted animated-film set look (brief section 13)
+import { DOORS } from './interiors/index.js';     // door positions only (read, never changed)
 
 let T = null, C = null, A = null;
 const U = { uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uWind: { value: 1 } };
@@ -34,6 +37,8 @@ class Batch {
     this.l.push(q); return q;
   }
   box(w, h, d, x, y, z, ry = 0, col, fac) { return this.add(new T.BoxGeometry(w, h, d), M4(x, y, z, ry), col, fac); }
+  // movie pass: bevelled / rounded box (cartoon shape language: no razor edges on hero architecture)
+  rbox(w, h, d, r, x, y, z, ry = 0, col, seg = 2) { const rr = Math.max(.005, Math.min(r, w / 2 - .002, h / 2 - .002, d / 2 - .002)); return this.add(new RoundedBoxGeometry(w, h, d, seg, rr), M4(x, y, z, ry), col); }
   mesh(mat, { cast = true, recv = true, name = '' } = {}) {
     if (!this.l.length) return null;
     const g = mergeGeometries(this.l, false); this.l = []; g.computeBoundingSphere();
@@ -132,6 +137,16 @@ function makeMaterials() {
       float gum=step(.985,wh2(floor(p*6.)))*step(.6,wn(p*.3)); diffuseColor.rgb*=1.-.45*gum;
       // damp patches (always a little, more at night through uWet)
       pDamp=smoothstep(.62,.74,wfbm(p*.06+vec2(3.7,1.3)))*(1.-band*.5); diffuseColor.rgb*=1.-.28*pDamp; }`);
+    // movie pass: an inlaid stone compass medallion on the main gate approach (terracotta field, cream 8-point star,
+    // teal ring, gold centre) and a cream border band along the lawn edge
+    inj(sh, 'f', 'roughnessmap_fragment', `{ vec2 mq=vWPosM.xz-vec2(0.,82.); float mr=length(mq), ma=atan(mq.y,mq.x);
+      float star=mr/(7.*(.42+.58*pow(abs(cos(ma*4.)),6.)+.0*ma)); float star2=mr/(5.2*(.4+.6*pow(abs(cos(ma*4.+.785)),6.)));
+      vec3 mc=diffuseColor.rgb;
+      if(mr<8.6){ float k=wh2(floor(vWPosM.xz*3.2))*.12+.94; mc=vec3(.70,.42,.30)*k;
+        if(star2<1.) mc=vec3(.80,.70,.52)*k; if(star<1.) mc=vec3(.88,.83,.72)*k; if(mr<1.1) mc=vec3(.86,.68,.32);
+        if(abs(mr-7.95)<.42) mc=vec3(.28,.56,.54)*k; if(abs(mr-8.5)<.08||abs(mr-7.42)<.06||abs(star-1.)*mr<.05) mc*=.72; }
+      float re=length(vWPosM.xz/vec2(112.,103.)); mc=mix(mc,vec3(.88,.84,.76)*(.95+.1*wh2(floor(vWPosM.xz*2.))),step(.965,re)*step(re,.985));
+      diffuseColor.rgb=mc; }`, true);
     inj(sh, 'f', 'roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor, .14, pDamp*.85); roughnessFactor = mix(roughnessFactor, 1., pJoint*.5);');
     wetPatch(sh, .55, .3); // fix loop 2 (N10): wet plaza floor .3, no glitter speckle
   });
@@ -181,7 +196,18 @@ function makeMaterials() {
     A.texture(`textures/${name}/metalness${window.QUALITY === 'low' ? '_512' : window.QUALITY === 'cinematic' ? '' : '_1k'}.jpg`, {}).then(t => { if (t) { m.metalnessMap = t; m.needsUpdate = true; } });
     return m;
   };
-  M.officeA = office('Facade021A', 16, 48); M.officeB = office('Facade022A', 12, 48); M.officeC = office('Facade024A', 8, 48);
+  // movie pass: the photo facade sets (Facade021A/022A/024A) are no longer used on towers (see M.curtain)
+  void office;
+  // movie pass: painted curtain walls for every office tower (replaces the photo facade sets on towers; 4 bay styles,
+  // spandrel colour per building, mullions, painted sky reflection, lit rooms at night). aFac = (floorH, bayW, seed, baseY)
+  M.curtain = patch(new T.MeshStandardMaterial({ color: 0xffffff, roughness: .8, metalness: 0, vertexColors: true }), 'curtain', sh => {
+    useU(sh, ['uNight']); vertFac(sh);
+    inj(sh, 'v', 'common', 'varying vec3 vCW;'); inj(sh, 'v', 'project_vertex', '{ vec4 cw=vec4(transformed,1.); cw=modelMatrix*cw; vCW=cw.xyz; }');
+    inj(sh, 'f', 'common', 'uniform float uNight; varying vec3 vCW; vec3 cEmit; float cGl;' + GLSL_N);
+    inj(sh, 'f', 'map_fragment', CURTAIN_GLSL);
+    inj(sh, 'f', 'roughnessmap_fragment', 'roughnessFactor=mix(roughnessFactor,.18,cGl);');
+    inj(sh, 'f', 'emissivemap_fragment', 'totalEmissiveRadiance+=cEmit;');
+  });
   // terracotta barrel-tile hip roofs (procedural on top of world position)
   M.tiles = patch(A.worldMaterial(new T.MeshStandardMaterial({ color: 0xb4623c, roughness: .78, vertexColors: true }), { scale: 0, macro: { scale: 12, strength: .25 } }), 'tiles', sh => {
     inj(sh, 'f', 'common', 'vec2 tB; vec3 tPW;' + GLSL_N);
@@ -196,7 +222,24 @@ function makeMaterials() {
     for (let f = 0; f < 3; f++) { const y = h - (f + 1) * h / 3; const gr = g.createLinearGradient(0, y, 0, y + h / 3); gr.addColorStop(0, '#ffe2b0'); gr.addColorStop(.15, '#5a4630'); gr.addColorStop(1, '#2a2018'); g.fillStyle = gr; g.fillRect(0, y + 4, w, h / 3 - 8);
       for (let x = 8; x < w; x += 32) { g.fillStyle = '#fff4dc'; g.fillRect(x, y + 6, 14, 3); }
       for (let i = 0; i < 26; i++) { g.fillStyle = 'rgba(10,8,6,.7)'; const x = Math.random() * w; g.fillRect(x, y + h / 3 - 30, 5, 22); } } }), true, true);
-  M.glass = new T.MeshStandardMaterial({ color: 0x223340, roughness: .06, metalness: .75, emissive: 0xffffff, emissiveMap: concourse, emissiveIntensity: .05, vertexColors: true });
+  M.glass = new T.MeshStandardMaterial({ color: 0x223340, roughness: .06, metalness: .75, emissive: 0xffffff, emissiveMap: concourse, emissiveIntensity: .05, vertexColors: true, envMapIntensity: .55 });
+  // movie pass: stadium glazing reads as a designed curtain wall: 2.1 m mullions (on the fin rhythm), transoms at the slab
+  // levels, a painted teal-to-sky gradient in the panes, white powder-coated frames (no emissive on the frames)
+  patch(M.glass, 'glassMull', sh => {
+    inj(sh, 'f', 'common', 'float gFr;');
+    inj(sh, 'f', 'map_fragment', `{ gFr=0.;
+      #ifdef USE_EMISSIVEMAP
+      vec2 gu=vEmissiveMapUv*vec2(30.,23.8); float mx=fract(gu.x/2.1), my=gu.y;
+      float mul=1.-step(.035,min(mx,1.-mx)*2.1); float mid=1.-step(.018,abs(mx-.5)*2.1);
+      float tr=0.; for(int i=0;i<6;i++){ float yy=float(i)==0.?.12:float(i)==1.?4.55:float(i)==2.?9.9:float(i)==3.?14.:float(i)==4.?18.6:23.4; tr=max(tr,1.-step(.07,abs(my-yy))); }
+      gFr=max(max(mul,tr),mid*.0);
+      diffuseColor.rgb=mix(mix(vec3(.05,.13,.19),vec3(.16,.30,.40),smoothstep(0.,24.,my)),vec3(.92,.91,.88),gFr);
+      #endif
+    }`);
+    inj(sh, 'f', 'roughnessmap_fragment', 'roughnessFactor=mix(roughnessFactor,.45,gFr);');
+    inj(sh, 'f', 'metalnessmap_fragment', 'metalnessFactor=mix(.32,.05,gFr);');
+    inj(sh, 'f', 'emissivemap_fragment', 'totalEmissiveRadiance*=1.-gFr;');
+  });
   const shopInt = ctex(canvas(512, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#fff1d6'); gr.addColorStop(.25, '#8a6a48'); gr.addColorStop(1, '#3a2a1c'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
     const cols = ['#17c3b2', '#ffffff', '#1b2540', '#ffc857', '#ff5d5d']; for (let x = 10; x < w; x += 46) for (let y = 70; y < 200; y += 44) { g.fillStyle = cols[(x + y) % 5]; g.fillRect(x, y, 30, 34); }
     for (let x = 0; x < w; x += 64) { g.fillStyle = '#fffbe8'; g.fillRect(x + 10, 8, 40, 5); } }), true);
@@ -222,6 +265,14 @@ function makeMaterials() {
     g.fillStyle = 'rgba(255,255,255,.1)'; for (let x = 0; x < w; x += 6) g.fillRect(x, 0, 1, h); g.fillStyle = '#ffc857'; g.font = '700 120px Barlow, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('FAN ZONE', w / 2, h / 2 + 40);
     g.fillStyle = '#fff'; g.font = '600 40px Barlow, Arial, sans-serif'; g.fillText('MATCH DAY · LIVE MUSIC · STREET FOOD', w / 2, h / 2 + 110); })), toneMapped: false });
   M.signs = makeSigns();
+  // movie pass: practical warm light strips (canopy soffits, crown reveals, sconces, pendants), lit-lobby door glass
+  M.warmLight = new T.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffd9a0, emissiveIntensity: .6, roughness: .4, vertexColors: true });
+  const lobby = ctex(canvas(256, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#fff1d2'); gr.addColorStop(.18, '#d8a86c'); gr.addColorStop(.75, '#6b4a33'); gr.addColorStop(1, '#3a281c'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,248,230,.75)'; for (let x = 20; x < w; x += 72) g.fillRect(x, 10, 34, 6); g.fillStyle = 'rgba(30,20,14,.35)'; g.fillRect(0, h * .78, w, h * .22);
+    const rg = g.createLinearGradient(0, 0, w, h); rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(.45, 'rgba(255,255,255,.22)'); rg.addColorStop(.55, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, h); }), true);
+  M.doorGlass = new T.MeshStandardMaterial({ color: 0x1d2a30, map: lobby, emissive: 0xffffff, emissiveMap: lobby, emissiveIntensity: .32, roughness: .08, metalness: .25 });
+  M.dress = makeDress();
+  M.shrub = new T.MeshStandardMaterial({ color: 0x5d8c4c, roughness: .9, flatShading: true });
   M.sea = patch(A.worldMaterial(new T.MeshStandardMaterial({ color: 0x1a4652, roughness: .07, metalness: 0 }), { scale: 0 }), 'sea', sh => {
     useU(sh, ['uTime']); inj(sh, 'f', 'common', 'uniform float uTime;' + GLSL_N);
     inj(sh, 'f', 'normal_fragment_maps', `{ vec2 sp=vWPosM.xz; float tt=uTime; vec2 g=vec2(0.);
@@ -229,6 +280,13 @@ function makeMaterials() {
       g+=vec2(.2,-.98)*cos(dot(sp,vec2(.2,-.98))*2.1+tt*2.3)*.035; g+=(vec2(wn(sp*.7+tt*.25),wn(sp*.7-tt*.25+5.))-.5)*.1;
       g*=clamp(1.-length(sp-cameraPosition.xz)/900.,.15,1.); normal=normalize((viewMatrix*vec4(normalize(vec3(-g.x,1.,-g.y)),0.)).xyz); }`);
   });
+  // movie pass 2026-12-28 (brief section 13): painted set look on every opaque world surface (photo detail toned down,
+  // painted key ramp, contact AO above the ground, brush variation). Glass, water, screens and lit signs keep their look.
+  const TO = { road: { detail: .45, spec: .8 }, sidewalk: { detail: .4 }, plaza: { detail: .5, spec: .8, tint: 0xfff0dc }, city: { detail: .4 }, lawn: { detail: .45, brush: .1 },
+    curb: { detail: .35 }, concrete: { detail: .3 }, roofing: { detail: .3 }, trim: { detail: .3 }, wood: { detail: .55 }, steel: { detail: .4, spec: .9 },
+    dark: { detail: .4, spec: .85 }, accent: {}, fin: { spec: .8 }, white: {}, stucco: { detail: .28 }, brick: { detail: .5 }, tiles: {}, awning: { ao: .85 },
+    seat: { ao: .9, brush: .04 }, etfe: { ao: 1, spec: .8 }, curtain: { ao: .85, brush: .04, spec: .9 }, shrub: { ao: .7, brush: .12, spec: .3 }, rail: { ao: 1 }, net: { ao: 1, brush: 0 } };
+  for (const k in TO) if (M[k]) toonify(M[k], TO[k]);
   return M;
 }
 
@@ -293,6 +351,53 @@ if(vFac.x>.5){
  }
 }`;
 
+// movie pass 2026-12-28: painted curtain wall (office towers). Styles by seed: 0 ribbon windows + spandrel bands,
+// 1 full-height glass grid, 2 deep punched windows, 3 framed double bays. vColor = spandrel / frame colour per building.
+const CURTAIN_GLSL = `
+cEmit=vec3(0.); cGl=0.;
+if(vFac.x>.5){
+ float fh=vFac.x, bw=vFac.y, seed=vFac.z, y0=vFac.w;
+ float yy=vCW.y-y0, fl=floor(yy/fh), fv=fract(yy/fh);
+ float u=vFacUv.x, nb=vFacUv.y, bay=floor(u), fu=fract(u);
+ float st=floor(fract(seed*.731)*4.);
+ vec3 wallC=diffuseColor.rgb;
+ vec3 nw=normalize(cross(dFdx(vCW),dFdy(vCW))); vec3 vw=normalize(vCW-cameraPosition); if(dot(nw,vw)>0.) nw=-nw;
+ float inB=step(0.,u)*step(u,nb);
+ vec2 lo=vec2(.07,.14), hi=vec2(.93,.96); float sub=2.;
+ if(st<.5){ lo=vec2(-1.,.34); hi=vec2(2.,.93); sub=3.; }
+ else if(st<1.5){ lo=vec2(.0,.06); hi=vec2(1.,1.); sub=2.; }
+ else if(st<2.5){ lo=vec2(.24,.2); hi=vec2(.76,.88); sub=1.; }
+ float win=step(lo.x,fu)*step(fu,hi.x)*step(lo.y,fv)*step(fv,hi.y)*(st<.5?step(-.6,u)*step(u,nb+.6):inB);
+ vec3 frameC=mix(vec3(.93,.92,.88),vec3(.16,.18,.21),step(.55,fract(seed*3.17)));
+ if(st>2.5) frameC=wallC*.55;
+ float ms=fract(u*sub); float mull=1.-step(.05,min(ms,1.-ms)*bw/sub);
+ float slab=1.-step(.05,min(fv,1.-fv)*fh);
+ float tran=1.-step(.03,abs(fv-.78)*fh);
+ vec3 c=wallC*(.92+.08*smoothstep(0.,.3,fv));
+ c*=1.-.18*(1.-smoothstep(0.,.12,abs(fv-lo.y)*fh))*step(fv,lo.y);
+ if(win>.5){
+  float rh=wh2(vec2(bay,fl)+seed*7.31);
+  vec3 r=reflect(vw,nw);
+  float gs=fract(seed*5.1);
+  vec3 gt=gs<.45?vec3(.20,.42,.58):gs<.7?vec3(.22,.48,.46):gs<.88?vec3(.50,.42,.32):vec3(.30,.34,.48);
+  vec3 sky=mix(gt*.45,mix(gt,vec3(.80,.88,.95),.38),smoothstep(-.3,.6,r.y));
+  sky*=.92+.16*wh2(vec2(bay*3.1,fl*1.7)+seed);
+  float streak=smoothstep(.42,.5,fract((vCW.x+vCW.z)*.021+vCW.y*.013))*(1.-smoothstep(.5,.62,fract((vCW.x+vCW.z)*.021+vCW.y*.013)));
+  sky+=streak*.12;
+  float blind=step(.55,rh)*step(hi.y-.18-.25*fract(rh*7.),fv);
+  sky=mix(sky,vec3(.86,.84,.78),blind*.75);
+  c=sky; cGl=1.-blind*.6;
+  if(mull+tran*step(.5,st)*(1.-step(1.5,st))>.5){ c=frameC; cGl=0.; }
+  float lit=step(wh1(rh*37.),mix(.04,.22,uNight));
+  vec3 lc=mix(vec3(1.,.70,.42),vec3(.93,.88,.78),fract(rh*3.));
+  float gl=.35+.65*smoothstep(.0,.9,fv);   // warm glow brighter toward the ceiling (painted room light, not a white tile)
+  cEmit=lc*lit*uNight*(.45+.55*fract(rh*29.))*cGl*.26*gl + sky*.10*cGl*(1.-uNight);
+ } else {
+  if(slab>.5) c=wallC*.78;
+  if(st>1.5&&st<2.5){ float pd=max(lo.x-fu,fu-hi.x)*bw; c*=1.-.25*(1.-smoothstep(0.,.18,pd))*step(lo.y,fv)*step(fv,hi.y); }
+ }
+ diffuseColor.rgb=c;
+}`;
 function makeSigns() {
   const names = ['PANETTERIA SOLE', 'CAFFÈ MAREA', 'GELATERIA ONDA', 'FARMACIA', 'LIBRERIA FARO', 'TRATTORIA SCOGLIERA', 'PESCHERIA PORTO', 'OTTICA LUCE',
     'FIORI MIRTO', 'BAR LANTERNA', 'PASTICCERIA RIVA', 'FERRAMENTA NODO', 'MERCATO AZZURRO', 'PIZZERIA CORALLO', 'HOTEL BELVISTA', 'TABACCHI',
@@ -309,6 +414,54 @@ function makeSigns() {
   const t = ctex(c);
   S.signCount = names.length; S.signIndex = n => names.indexOf(n);
   return new T.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: .12, roughness: .5, vertexColors: true });
+}
+// movie pass 2026-12-28: dressing atlas (door signs, kiosk menus, box-office boards, store banners). 2048x2048, lit.
+const DRESS = {}; const DOOR_TXT = { 'owner-office': ["OWNER'S OFFICE", 'EXECUTIVE LIFT · LEVEL 3'], 'locker-room': ["PLAYERS' ENTRANCE", 'LOCKER ROOM · TEAM ONLY'],
+  'media-center': ['MEDIA CENTER', 'PRESS ROOM · BROADCAST'], suites: ['VIP SUITES', 'HOSPITALITY LIFT · LEVEL 4'] };
+function makeDress() {
+  const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+  const FONT = (wt, px) => `${wt} ${px}px Barlow, 'Helvetica Neue', Arial, sans-serif`;
+  const tiles = [];
+  const tile = (name, x, y, w, h, f) => { DRESS[name] = [x, y, w, h]; tiles.push([x, y, w, h, f]); };
+  DOORS.forEach((d, i) => tile('door-' + d.id, (i % 2) * 1024, Math.floor(i / 2) * 160, 1024, 160, (g, w, h) => {
+    const [a, b] = DOOR_TXT[d.id] || [d.label.toUpperCase(), ''];
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#22304e'); gr.addColorStop(1, '#141c30'); g.fillStyle = gr; rr(g, 4, 4, w - 8, h - 8, 34); g.fill();
+    g.strokeStyle = '#ffc857'; g.lineWidth = 5; rr(g, 14, 14, w - 28, h - 28, 26); g.stroke();
+    g.fillStyle = '#17c3b2'; g.beginPath(); g.arc(92, h / 2, 46, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = FONT(800, 54); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 92, h / 2 + 2);
+    g.textAlign = 'left'; g.font = FONT(800, 64); g.fillStyle = '#ffffff'; g.fillText(a, 168, h / 2 - 16); g.font = FONT(600, 30); g.fillStyle = '#ffd98a'; g.fillText(b, 170, h / 2 + 40); }));
+  const MENUS = [['STREET FOOD', '#d9573f', [['Panino', '7.00'], ['Fries', '4.00'], ['Arancini', '5.50'], ['Lemonade', '3.50']]],
+    ['GELATO', '#17a89a', [['Cone', '3.50'], ['Coppa', '5.00'], ['Affogato', '4.50'], ['Granita', '4.00']]],
+    ['BEVANDE', '#c9852d', [['Water', '2.00'], ['Soda', '3.00'], ['Beer', '6.00'], ['Espresso', '2.50']]]];
+  MENUS.forEach(([t, c, items], i) => tile('menu-' + i, i * 512, 320, 512, 384, (g, w, h) => {
+    g.fillStyle = '#2b2a28'; rr(g, 0, 0, w, h, 26); g.fill(); g.fillStyle = '#3a3936'; rr(g, 14, 14, w - 28, h - 28, 18); g.fill();
+    g.fillStyle = c; rr(g, 30, 26, w - 60, 74, 37); g.fill(); g.fillStyle = '#fff'; g.font = FONT(800, 46); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, w / 2, 64);
+    items.forEach(([n, pz], k) => { const y = 140 + k * 58; g.textAlign = 'left'; g.fillStyle = '#f4ecd8'; g.font = FONT(600, 38); g.fillText(n, 50, y); g.textAlign = 'right'; g.fillStyle = '#ffc857'; g.font = FONT(700, 38); g.fillText(pz, w - 50, y);
+      g.fillStyle = 'rgba(244,236,216,.25)'; for (let x = 60 + g.measureText(n).width; x < w - 150; x += 14) g.fillRect(x, y + 10, 5, 3); }); }));
+  tile('tix-board', 1536, 320, 512, 384, (g, w, h) => { g.fillStyle = '#16203a'; rr(g, 0, 0, w, h, 26); g.fill(); g.fillStyle = '#17c3b2'; g.fillRect(0, 96, w, 8);
+    g.fillStyle = '#fff'; g.font = FONT(800, 52); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('BOX OFFICE', w / 2, 52);
+    [['MATCHDAY', 'OPEN'], ['MEMBERS', 'WINDOW 1'], ['FAMILY', 'WINDOW 2'], ['COLLECT', 'WINDOW 4']].forEach(([a, b], k) => { const y = 150 + k * 58; g.textAlign = 'left'; g.fillStyle = '#e8eef8'; g.font = FONT(600, 36); g.fillText(a, 40, y); g.textAlign = 'right'; g.fillStyle = k ? '#ffc857' : '#5ef0c8'; g.font = FONT(700, 34); g.fillText(b, w - 40, y); }); });
+  for (let i = 0; i < 2; i++) tile('banner-' + i, i * 256, 704, 256, 1024, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, i ? '#1b2540' : '#17c3b2'); gr.addColorStop(1, i ? '#26365e' : '#0f8f84'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffc857'; g.fillRect(0, 0, w, 26); g.fillRect(0, h - 26, w, 26);
+    g.beginPath(); g.moveTo(w / 2, 150); g.lineTo(w / 2 + 70, 190); g.lineTo(w / 2 + 60, 300); g.quadraticCurveTo(w / 2, 360, w / 2, 370); g.quadraticCurveTo(w / 2, 360, w / 2 - 60, 300); g.lineTo(w / 2 - 70, 190); g.closePath(); g.fill();
+    g.fillStyle = i ? '#1b2540' : '#17c3b2'; g.beginPath(); g.arc(w / 2, 255, 32, 0, 7); g.fill();
+    g.save(); g.translate(w / 2, 640); g.rotate(-Math.PI / 2); g.fillStyle = '#fff'; g.font = FONT(800, 76); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i ? 'NEW KIT' : 'HOME KIT', 0, 0); g.restore(); });
+  tile('store-fascia', 512, 704, 1024, 192, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#e8e2d6'); g.fillStyle = gr; rr(g, 4, 4, w - 8, h - 8, 60); g.fill();
+    g.fillStyle = '#17c3b2'; rr(g, 24, 24, 144, 144, 40); g.fill(); g.fillStyle = '#ffc857'; g.beginPath(); g.arc(96, 96, 40, 0, 7); g.fill();
+    g.fillStyle = '#1b2540'; g.font = FONT(800, 92); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('CLUB STORE', 200, h / 2 - 8); g.font = FONT(600, 30); g.fillStyle = '#5a6478'; g.fillText('KITS · SCARVES · SOUVENIRS', 206, h / 2 + 58); });
+  ['STREET FOOD', 'GELATO', 'BEVANDE'].forEach((n, i) => tile('ksign-' + i, 512 + i * 512, 896, 512, 128, (g, w, h) => { g.fillStyle = '#fbf6ea'; rr(g, 4, 4, w - 8, h - 8, 58); g.fill(); g.strokeStyle = ['#d9573f', '#17a89a', '#c9852d'][i]; g.lineWidth = 10; rr(g, 12, 12, w - 24, h - 24, 50); g.stroke();
+    g.fillStyle = '#1b2540'; g.font = FONT(800, 60); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, w / 2, h / 2 + 3); }));
+  for (let i = 0; i < 4; i++) tile('win-' + i, 512 + i * 128, 1024, 128, 128, (g, w, h) => { g.fillStyle = '#ffc857'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.fillStyle = '#1b2540'; g.font = FONT(800, 72); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 64, 68); });
+  tile('tickets', 1024, 1024, 1024, 192, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#17c3b2'); gr.addColorStop(1, '#0e8f85'); g.fillStyle = gr; rr(g, 4, 4, w - 8, h - 8, 70); g.fill();
+    g.fillStyle = '#fff'; g.font = FONT(800, 104); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('TICKETS', w / 2, h / 2 + 4); });
+  const c = canvas(2048, 2048, g => { g.clearRect(0, 0, 2048, 2048); tiles.forEach(([x, y, w, h, f]) => { g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(g, w, h); g.restore(); }); });
+  const t = ctex(c); t.anisotropy = 8;
+  return new T.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: .35, roughness: .45, transparent: false, alphaTest: .5, side: T.DoubleSide });
+}
+function dressGeo(w, h, name) {
+  const g = new T.PlaneGeometry(w, h), uv = g.attributes.uv, [x, y, tw, th] = DRESS[name];
+  for (let k = 0; k < uv.count; k++) { const u = uv.getX(k), v = uv.getY(k); uv.setXY(k, (x + (.004 + u * .992) * tw) / 2048, 1 - (y + (1 - (.004 + v * .992)) * th) / 2048); }
+  return g;
 }
 // a sign quad (front only) using tile i of the atlas
 function signGeo(w, h, i) {
@@ -329,7 +482,7 @@ function walls(B, x0, z0, x1, z1, y0, y1, o = {}) {
     const nb = Math.max(1, Math.floor((len - 2 * pad) / (o.bay || 3.4))), bw = (len - 2 * pad) / nb;
     const shop = o.shop === 'all' || (o.shop && o.shop[0] === f.n[0] && o.shop[1] === f.n[1]) ? 1 : 0;
     const nF = o.floors ?? Math.round(y1 / fh);
-    const fac = o.noWin ? [0, 0, 0, 0] : [fh, bw, o.seed || 0, shop + 2 * nF];
+    const fac = o.noWin ? [0, 0, 0, 0] : [fh, bw, o.seed || 0, o.facW ?? (shop + 2 * nF)];
     const pos = [], uv = [], u0 = -pad / bw, u1 = (len - pad) / bw;
     const a = [f.p0[0], y0, f.p0[1]], b = [f.p1[0], y0, f.p1[1]], c = [f.p1[0], y1, f.p1[1]], d = [f.p0[0], y1, f.p0[1]];
     pos.push(...a, ...b, ...c, ...a, ...c, ...d); uv.push(u0, nb, u1, nb, u1, nb, u0, nb, u1, nb, u0, nb);
@@ -350,22 +503,26 @@ function hipRoof(B, x0, z0, x1, z1, y, col) {
   else { tri(C_, B_, R0); tri(C_, R0, R1); tri(A_, D_, R1); tri(A_, R1, R0); tri(B_, A_, R0); tri(D_, C_, R1); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); B.add(g, null, col);
 }
-const STUCCO = [0xe6d3b3, 0xd98e6a, 0xefe2cc, 0xe0b070, 0xe8c4b0, 0xf2eee6, 0xeed9a0, 0xd8b896, 0xc98f72, 0xf0e6d2];
+// movie pass: richer, tasteful painted palette (sand, terracotta, cream, ochre, blush, chalk, butter, sage, rust, powder blue)
+const STUCCO = [0xe9cfa3, 0xd9835f, 0xf1e4cb, 0xe5b25d, 0xe7bfae, 0xf4efe6, 0xf0d791, 0xb4c7b2, 0xc97f63, 0xa9bfd0];
+const OFFICE_PAL = [0xd8c8ae, 0x9fb2a4, 0x62778c, 0xc4906f, 0xeee5d3, 0x34445c, 0xb59f7a, 0x8c6f5e];
 // a full building: walls + cornice + parapet + roof + rooftop clutter + balconies + shopfront awnings/signs
 function building(K, r, o) {
   const { x0, z0, x1, z1 } = r, R = o.rng, style = o.style, H = o.floors * 4, seed = R() * 10;
-  const tint = style === 'stucco' ? new T.Color(STUCCO[Math.floor(R() * STUCCO.length)]) : style === 'brick' ? new T.Color(0xffffff).multiplyScalar(.85 + R() * .2) : new T.Color(0xffffff);
-  const isOff = style.startsWith('office'), WB = K[style];
+  const isOff = style.startsWith('office');
+  const tint = style === 'stucco' ? new T.Color(STUCCO[Math.floor(R() * STUCCO.length)]) : style === 'brick' ? new T.Color(0xffffff).multiplyScalar(.85 + R() * .2) : new T.Color(OFFICE_PAL[Math.floor(R() * OFFICE_PAL.length)]);
+  const WB = isOff ? K.curtain : K[style];
   let y0 = 0;
   if (isOff && o.podium) { walls(K.stucco, x0, z0, x1, z1, 0, 4.4, { fh: 4.4, floors: 1, seed, shop: o.shop || 'all', color: 0xd9c9ae, bay: 4 }); K.trim.box(x1 - x0 + .6, .5, z1 - z0 + .6, (x0 + x1) / 2, 4.55, (z0 + z1) / 2, 0, 0xd9d2c4); y0 = 4.4; }
-  const fl = walls(WB, x0, z0, x1, z1, y0, H, isOff ? { noWin: true, color: tint } : { fh: 4, seed, shop: o.shop, color: tint, bay: style === 'brick' ? 3.0 : 3.4 });
+  const fl = walls(WB, x0, z0, x1, z1, y0, H, isOff ? { fh: 4, seed, color: tint, bay: 2.6 + R() * 1.8, facW: y0 } : { fh: 4, seed, shop: o.shop, color: tint, bay: style === 'brick' ? 3.0 : 3.4 });
+  if (isOff) officeDress(K, r, H, y0, seed, tint, R, o.detail);
   const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const hip = style === 'stucco' && o.floors <= 5 && R() < .45;
   if (!isOff) { K.trim.box(w + .7, .45, d + .7, cx, H - .1, cz, 0, 0xeee7da); if (o.floors > 1) K.trim.box(w + .3, .22, d + .3, cx, 4.05, cz, 0, 0xe6dccb); K.trim.box(w + .4, .7, d + .4, cx, .35, cz, 0, 0xcfc6b6); }
   if (hip) { hipRoof(K.tiles, x0, z0, x1, z1, H + .1, new T.Color(0xffffff).multiplyScalar(.85 + R() * .25)); }
   else {
     cap(K.roofing, x0, z0, x1, z1, H, 0xffffff);
-    const pc = isOff ? K.dark : K.trim, pt = .3, ph = 1;
+    const pc = K.trim, pt = .3, ph = 1;
     pc.box(w, ph, pt, cx, H + ph / 2, z0 + pt / 2, 0, tint); pc.box(w, ph, pt, cx, H + ph / 2, z1 - pt / 2, 0, tint);
     pc.box(pt, ph, d, x0 + pt / 2, H + ph / 2, cz, 0, tint); pc.box(pt, ph, d, x1 - pt / 2, H + ph / 2, cz, 0, tint);
     if (o.detail >= 0) {
@@ -374,7 +531,7 @@ function building(K, r, o) {
       if (!isOff && R() < .75) { const nt = 1 + Math.floor(R() * 2); for (let i = 0; i < nt; i++) { const tx = x0 + 2.5 + R() * (w - 5), tz = z0 + 2.5 + R() * (d - 5);
         K.dark.add(new T.CylinderGeometry(.75, .75, 1.5, 12), M4(tx, H + 1.55, tz), 0x9aa0a6); K.dark.box(1.4, .8, .12, tx, H + .4, tz, 0, 0x555a60); K.dark.box(.12, .8, 1.4, tx, H + .4, tz, 0, 0x555a60); } }
       if (R() < .5) { const ax = x0 + 1.5 + R() * (w - 3), az = z0 + 1.5 + R() * (d - 3), ah = 3 + R() * 5; K.dark.add(new T.CylinderGeometry(.05, .07, ah, 5), M4(ax, H + ah / 2, az), 0x9a9a9a); }
-      if (R() < .6) walls(WB, cx - 1.6, cz - 1.4, cx + 1.6, cz + 1.4, H, H + 3, { noWin: true, color: tint });
+      if (R() < .6) walls(WB, cx - 1.6, cz - 1.4, cx + 1.6, cz + 1.4, H, H + 3, { noWin: true, color: isOff ? tint.clone().multiplyScalar(.85) : tint });
       if (!isOff || R() < .8) cap(K.roofing, cx - 1.6, cz - 1.4, cx + 1.6, cz + 1.4, H + 3, 0xdddddd);
     }
   }
@@ -406,6 +563,27 @@ function building(K, r, o) {
     }
   }
 }
+// movie pass: architectural dressing for office towers: rounded corner piers, floor ledges or vertical fins by style,
+// a bevelled crown with a lit reveal, louvred plant screen, optional spire. All merged into existing batches (0 new draws).
+function officeDress(K, r, H, y0, seed, tint, R, detail) {
+  const { x0, z0, x1, z1 } = r, w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, st = Math.floor(((seed * .731) % 1) * 4);
+  const pier = tint.clone().multiplyScalar(st === 3 ? .7 : 1.08), hh = H - y0, sg = detail > 0 ? 2 : 1;   // far rings: 1-segment chamfers (tri budget)
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) K.trim.rbox(.9, hh + .2, .9, .3, x, y0 + hh / 2, z, 0, pier, sg);
+  if (st === 0 || st === 3) { const step = st === 0 ? 4 : 8, lc = pier.clone().multiplyScalar(.96); for (let y = y0 + step; y < H - .5; y += step) { if (detail > 0) K.trim.rbox(w + .5, .28, d + .5, .1, cx, y, cz, 0, lc, 1); else K.trim.box(w + .5, .28, d + .5, cx, y, cz, 0, lc); } }
+  if (st === 2 && detail >= 0) {
+    for (const f of FACES(x0, z0, x1, z1)) { const len = Math.hypot(f.p1[0] - f.p0[0], f.p1[1] - f.p0[1]), n = Math.max(2, Math.round(len / 3.2)), tx = (f.p1[0] - f.p0[0]) / len, tz = (f.p1[1] - f.p0[1]) / len;
+      for (let i = 1; i < n; i++) { const s = i * len / n; K.trim.box(.22, hh, .55, f.p0[0] + tx * s + f.n[0] * .27, y0 + hh / 2, f.p0[1] + tz * s + f.n[1] * .27, Math.atan2(f.n[0], f.n[1]), pier); } }
+  }
+  // crown: overhanging bevelled cap + lit reveal + plant screen with louvres
+  K.trim.rbox(w + 1.1, .55, d + 1.1, .22, cx, H + 1.15, cz, 0, pier, sg);
+  K.warm.box(w + .7, .12, d + .7, cx, H + .82, cz);
+  if (detail >= 0) {
+    const sw = Math.min(w - 4, 9), sd = Math.min(d - 4, 7);
+    if (sw > 2 && sd > 2) { for (let i = 0; i <= 8; i++) { const yy = H + 1.6 + i * .3; K.dark.box(sw, .08, .12, cx, yy, cz - sd / 2, 0, 0x8d949b); K.dark.box(sw, .08, .12, cx, yy, cz + sd / 2, 0, 0x8d949b); K.dark.box(.12, .08, sd, cx - sw / 2, yy, cz, 0, 0x8d949b); K.dark.box(.12, .08, sd, cx + sw / 2, yy, cz, 0, 0x8d949b); }
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) K.dark.box(.18, 2.7, .18, cx + sx * sw / 2, H + 2.75, cz + sz * sd / 2, 0, 0x6c737a); }
+    if (R() < .35 && H > 36) { K.steel.add(new T.CylinderGeometry(.08, .35, 9, 8), M4(cx, H + 5.5, cz)); K.warm.add(new T.SphereGeometry(.28, 10, 8), M4(cx, H + 10.1, cz)); }
+  }
+}
 function awningGeo(w, dep) {
   const dy = .55, pos = [], uv = [], hw = w / 2, s = w / .32;
   const q = (a, b, c, d, ua, ub) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); uv.push(ua, 0, ub, 0, ub, 1, ua, 0, ub, 1, ua, 1); };
@@ -429,7 +607,7 @@ function buildCity(K) {
     const parts = split ? [[a - wTot / 4, wTot / 2], [a + wTot / 4, wTot / 2]] : [[a, wTot]];
     for (const [ac, w] of parts) {
       const dep = 18 + R() * 10, r = lotRect(o, ac, w, 156, dep), pick = R();
-      const style = pick < .58 ? 'stucco' : pick < .72 ? 'brick' : pick < .82 ? 'officeA' : pick < .91 ? 'officeB' : 'officeC';
+      const style = pick < .58 ? 'stucco' : pick < .72 ? 'brick' : 'office';
       const floors = style.startsWith('office') ? 9 + Math.floor(R() * 7) : 4 + Math.floor(R() * 5);
       building(K, r, { rng: R, style, floors, shop: [-o[0], -o[1]], detail: 1, podium: true });
     }
@@ -440,7 +618,7 @@ function buildCity(K) {
     for (let a = -dF - 10 + ofs; a <= dF + 10; a += step) {
       if (o[0] !== 0 && a < -200) continue;
       const w = step - 3 - R() * 3, dep = 20 + R() * 12, r = lotRect(o, a, w, dF + R() * 3, dep), pick = R();
-      const style = pick < .5 ? 'stucco' : pick < .62 ? 'brick' : pick < .76 ? 'officeA' : pick < .88 ? 'officeB' : 'officeC';
+      const style = pick < .5 ? 'stucco' : pick < .62 ? 'brick' : 'office';
       const floors = style.startsWith('office') ? fl0 + 4 + Math.floor(R() * (fl1 - fl0)) : fl0 + Math.floor(R() * 4);
       building(K, r, { rng: R, style, floors, detail: 0 });
     }
@@ -630,6 +808,89 @@ function buildLowerBowl(CB, SB, seats) {
   for (const t of [SL.TA, SL.TB]) wallAt(t, [[0, 0], [0, SL.Y0], ...topProfile(0, SL.KF, false), [SL.KF, SL.soffit(SL.KF)], [SL.KI, SL.soffit(SL.KI)], [SL.KI, 0]]);
   S.aisleMeshes = [PB, RB];
 }
+/* ---------- movie pass 2026-12-28: layered facade + designed entrances ---------- */
+// door portal frames (same placement rule as interiors/index.js markers: 1.6 u behind the trigger, facing the approach)
+function portalSpots() { return DOORS.map(d => ({ d, x: d.x - 1.6 * Math.sin(d.ry), z: d.z - 1.6 * Math.cos(d.ry), ry: d.ry })); }
+// t ranges along the facade that are free of gates, lift bridges, stair towers and door portals
+function facadeRanges(PORT, pad = 4.6) {
+  const N = 720, out = []; let cur = null;
+  const gate = SL.GATE_R.map(r => [r[0] - .012, r[1] + .012]), xb = SL.XBRIDGE_R.map(r => [r[0] - .03, r[1] + .03]);
+  const towers = [Math.PI / 4, 3 * Math.PI / 4, 5 * Math.PI / 4, 7 * Math.PI / 4].map(t => S.sp(t, 1.32));
+  for (let i = 0; i < N; i++) {
+    const t0 = SL.TA + (SL.TB - SL.TA) * i / N, t1 = SL.TA + (SL.TB - SL.TA) * (i + 1) / N, tm = (t0 + t1) / 2, q = S.sp(tm, 1.2);
+    const ok = !SL.inRanges(SL.tnorm(tm), gate) && !SL.inRanges(SL.tnorm(tm), xb) && !towers.some(c => Math.hypot(c[0] - q[0], c[1] - q[1]) < 7.6) && !PORT.some(P => Math.hypot(P.x - q[0], P.z - q[1]) < pad);
+    if (ok) { if (cur) cur[1] = t1; else { cur = [t0, t1]; out.push(cur); } } else cur = null;
+  }
+  return out.filter(r => r[1] - r[0] > .004);
+}
+function facadeLayers(PORT) {
+  const K = S.K, R = facadeRanges(PORT), n = r => Math.max(2, Math.ceil((r[1] - r[0]) * 90));
+  for (const r of R) {
+    // stone plinth: two steps up to the glass, inside the facade collision band (k 1.12 - 1.2)
+    sweep(K.white, r[0], r[1], n(r), 1.2, .22, 1.2, 0, { col: 0xd9d1c2 }); sweep(K.white, r[0], r[1], n(r), 1.162, .22, 1.2, .22, { col: 0xebe5d8 });
+    sweep(K.white, r[0], r[1], n(r), 1.162, .44, 1.162, .22, { col: 0xd9d1c2 }); sweep(K.white, r[0], r[1], n(r), 1.118, .44, 1.162, .44, { col: 0xebe5d8 });
+    // projecting canopy (soffit downlight strip, teal fascia line)
+    sweep(K.white, r[0], r[1], n(r), 1.115, 5.95, 1.275, 5.95, { col: 0xf3f1ec }); sweep(K.white, r[0], r[1], n(r), 1.275, 5.6, 1.115, 5.6, { col: 0xe6e2da });
+    sweep(K.white, r[0], r[1], n(r), 1.275, 5.95, 1.275, 5.6, { col: 0xf3f1ec });
+    sweep(K.accent, r[0], r[1], n(r), 1.2765, 5.9, 1.2765, 5.8, {});
+    sweep(K.warm, r[0], r[1], n(r), 1.215, 5.59, 1.2, 5.59, {});
+    // slab ledges on the glass at the deck and roof-bridge levels
+    for (const y of [9.9, 14.2]) { sweep(K.white, r[0], r[1], n(r), 1.118, y + .22, 1.152, y + .22, { col: 0xf3f1ec }); sweep(K.white, r[0], r[1], n(r), 1.152, y + .22, 1.152, y, { col: 0xeae6df }); sweep(K.white, r[0], r[1], n(r), 1.152, y, 1.118, y, { col: 0xd8d4cc }); }
+  }
+}
+// a double glass door set (frames, glass, push bars, pull handles, transom) on the local plane z = 0, facing local +z
+function doorSet(K, P, o = {}) {
+  const W = o.w || 3.5, Hd = o.hd || 2.7, Ht = o.ht || 3.85, ry = P.ry, cs = Math.cos(ry), sn = Math.sin(ry);
+  const at = (x, y, z) => [P.x + cs * x + sn * z, y, P.z - sn * x + cs * z];
+  const bx = (B, w, h, d, x, y, z, col) => { const q = at(x, y, z); B.box(w, h, d, q[0], q[1], q[2], ry, col); };
+  const cyl = (B, r, len, x, y, z, rot, col) => { const q = at(x, y, z); const g = new T.CylinderGeometry(r, r, len, 10); if (rot === 'x') g.rotateZ(Math.PI / 2); B.add(g, M4(q[0], q[1], q[2], ry), col); };
+  const leaf = 1.2, side = (W - 2 * leaf) / 2, FR = 0x2c3138;
+  // glass: leaves, sidelights, transom (lit lobby behind)
+  for (const s of [-1, 1]) { bx(K.doorGlass, leaf - .14, Hd - .34, .025, s * leaf / 2, .22 + (Hd - .34) / 2 + .03, 0); bx(K.doorGlass, side - .1, Hd - .1, .025, s * (leaf + side / 2), Hd / 2, -.03); }
+  bx(K.doorGlass, W - .1, Ht - Hd - .12, .025, 0, (Hd + Ht) / 2, -.03);
+  // frames: outer stiles, meeting stiles, top/kick rails, transom bar
+  for (const s of [-1, 1]) {
+    bx(K.dark, .09, Hd, .1, s * .045, Hd / 2, .02, FR); bx(K.dark, .09, Hd, .1, s * (leaf - .045), Hd / 2, .02, FR);
+    bx(K.dark, leaf, .22, .1, s * leaf / 2, .11, .02, FR); bx(K.dark, leaf, .09, .1, s * leaf / 2, Hd - .045, .02, FR);
+    bx(K.dark, .1, Ht, .12, s * (W / 2 - .05), Ht / 2, 0, FR);
+    // push bar (with standoffs) and long pull handle at the meeting stile
+    cyl(K.steel, .028, leaf - .32, s * leaf / 2, 1.05, .12, 'x'); for (const e of [-1, 1]) bx(K.steel, .05, .05, .1, s * leaf / 2 + e * (leaf / 2 - .2), 1.05, .07);
+    cyl(K.steel, .022, 1.0, s * .16, 1.15, .14); for (const e of [-1, 1]) bx(K.steel, .04, .04, .1, s * .16, 1.15 + e * .42, .08);
+  }
+  bx(K.dark, W, .1, .12, 0, Hd + .05, 0, FR); bx(K.dark, W, .1, .12, 0, Ht - .05, 0, FR);
+  return { at, bx, cyl };
+}
+function buildPortals(K) {
+  const LOBBY = { 'media-center': 'vestibule', 'owner-office': 'slim', 'locker-room': 'slim', suites: 'slim' };
+  for (const P of portalSpots()) {
+    const { at, bx } = doorSet(K, P), ry = P.ry, kind = LOBBY[P.d.id] || 'slim';
+    const rb = (B, w, h, d, r, x, y, z, col) => { const q = at(x, y, z); B.rbox(w, h, d, r, q[0], q[1], q[2], ry, col); };
+    const STONE = 0xece4d4, NAVY = 0x1b2540;
+    // surround: bevelled jambs + head, a lit sign on the head, a recessed reveal behind the glass
+    for (const s of [-1, 1]) rb(K.trim, .56, 4.85, 1.0, .12, s * 2.03, 2.42, .02, STONE);
+    rb(K.trim, 4.62, .98, 1.0, .12, 0, 4.36, .02, STONE);
+    { const q = at(0, 4.36, .535); K.dress.add(dressGeo(3.9, .61, 'door-' + P.d.id), M4(q[0], q[1], q[2], ry)); }
+    bx(K.dark, 3.56, 3.9, .08, 0, 1.95, -.46, 0x3b3328);
+    // canopy with downlights and tie rods, teal nose line
+    rb(K.white, 5.5, .32, 2.9, .12, 0, 5.12, 1.2, 0xf4f2ee); bx(K.accent, 5.4, .08, .02, 0, 5.12, 2.66);
+    for (const x of [-1.6, 0, 1.6]) { const q = at(x, 4.95, 1.5); K.warm.add(new T.CylinderGeometry(.15, .15, .03, 14), M4(q[0], q[1], q[2])); }
+    for (const s of [-1, 1]) { const a = new T.Vector3(...at(s * 2.4, 5.25, 2.45)), b = new T.Vector3(...at(s * 2.4, 6.7, -.3)), m = a.clone().add(b).multiplyScalar(.5), L = a.distanceTo(b);
+      K.steel.add(new T.CylinderGeometry(.03, .03, L, 6), new T.Matrix4().compose(m, new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize()), new T.Vector3(1, 1, 1))); }
+    // threshold: two shallow granite steps (8 cm) + mat; wall sconces; planters with clipped shrubs
+    rb(K.white, 5.7, .05, 3.0, .02, 0, .025, 1.5, 0xcfc8bc); rb(K.white, 4.7, .09, 2.2, .03, 0, .045, 1.1, 0xe2dccf); bx(K.dark, 2.5, .012, 1.3, 0, .096, .75, 0x2b2d30);
+    for (const s of [-1, 1]) { bx(K.dark, .3, .62, .06, s * 2.62, 2.65, .55, NAVY); rb(K.warm, .2, .46, .14, .05, s * 2.62, 2.65, .62);
+      rb(K.trim, .95, .72, .95, .16, s * 3.25, .36, .55, 0xb7a58d); const q = at(s * 3.25, 1.05, .55); K.shrub.add(new T.IcosahedronGeometry(.55, 2), M4(q[0], q[1], q[2], 0, 1, .9, 1)); }
+    if (kind === 'vestibule') {
+      // media center: a clad entrance block projecting from the stadium glass (inside the facade collision band)
+      rb(K.trim, 6.6, 6.4, 3.4, .3, 0, 3.2, -2.2, 0xe9e2d5);
+      rb(K.accent, 6.7, .3, 3.5, .1, 0, 6.35, -2.2); for (const s of [-1, 1]) rb(K.trim, .7, 6.5, .7, .25, s * 3.35, 3.25, -.6, 0xf4efe6);
+    } else {
+      // free-standing portals: return walls + a roof cap so the door reads as an entrance pavilion, not a slab
+      for (const s of [-1, 1]) rb(K.trim, .3, 4.85, 1.6, .1, s * 2.15, 2.42, -.85, 0xdcd3c2);
+      rb(K.white, 4.7, .3, 2.0, .1, 0, 4.98, -.6, 0xf4f2ee);
+    }
+  }
+}
 function buildStadium(add) {
   const M = S.mats, sp = S.sp, refs = C.refs, GW = .15, tA = Math.PI / 2 + GW, tB = Math.PI / 2 - GW + Math.PI * 2, N = 240;
   const seats = [];
@@ -701,9 +962,11 @@ function buildStadium(add) {
   FG.add(GB.mesh(M.glass, { name: 'concourse-glass' }));
   const fins = []; { let arc = 0, prev = sp(0, 1.18); for (let i = 1; i <= 4000; i++) { const t = i / 4000 * Math.PI * 2, q = sp(t, 1.18); arc += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q; if (arc >= 2.1) { arc = 0; fins.push(t); } } }
   const fin = new T.BoxGeometry(.2, 1, 1.1); const FI = new T.InstancedMesh(fin, S.mats.fin, fins.length); const o = new T.Object3D();
-  fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18), gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01, gate = SL.inRanges(SL.tnorm(t), SL.GATE_R.map(r => [r[0] - .004, r[1] + .004])); if (SL.inRanges(SL.tnorm(t), SL.XBRIDGE_R.map(r => [r[0] - .004, r[1] + .004]))) { o.position.set(0, -50, 0); o.scale.set(1e-4, 1e-4, 1e-4); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); return; } const y0 = gap ? 14 : gate ? SL.GATE_H + .35 : 0;
+  const PORT = portalSpots();
+  fins.forEach((t, i) => { const q = sp(t, 1.18), q2 = sp(t + .001, 1.18); if (PORT.some(P => Math.hypot(P.x - q[0], P.z - q[1]) < 4.4)) { o.position.set(0, -50, 0); o.scale.set(1e-4, 1e-4, 1e-4); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); return; } const _u = 0, gap = Math.abs(Math.atan2(Math.sin(t - Math.PI / 2), Math.cos(t - Math.PI / 2))) < GW + .01, gate = SL.inRanges(SL.tnorm(t), SL.GATE_R.map(r => [r[0] - .004, r[1] + .004])); if (SL.inRanges(SL.tnorm(t), SL.XBRIDGE_R.map(r => [r[0] - .004, r[1] + .004]))) { o.position.set(0, -50, 0); o.scale.set(1e-4, 1e-4, 1e-4); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); return; } const y0 = gap ? 14 : gate ? SL.GATE_H + .35 : 0;
     o.position.set(q[0], (y0 + 23.8) / 2, q[1]); o.rotation.set(0, Math.atan2(q2[0] - q[0], q2[1] - q[1]) + Math.PI / 2 + Math.sin(t * 9) * .45, 0); o.scale.set(1, 23.8 - y0, 1); o.updateMatrix(); FI.setMatrixAt(i, o.matrix); });
   FI.castShadow = FI.receiveShadow = true; FI.name = 'world-fins'; FG.add(FI);
+  facadeLayers(PORT);
   // gateway bridge over the south entrance
   profile(S.K.concrete, tB - Math.PI * 2, tA, 30, [[1.0, 14], [1.25, 14], [1.25, 15.2], [1.0, 15.2], [1.0, 14]], {});
   // corner stair towers (legacy colliders at sp(t,1.32), r 5)
@@ -733,7 +996,8 @@ function buildStadium(add) {
   // fake volumetric cones (night, High+)
   const coneM = new T.ShaderMaterial({ uniforms: { uNight: U.uNight, uOn: { value: 0 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
     vertexShader: 'varying float vL; varying vec3 vN; varying vec3 vV; varying float vD; void main(){ vL=uv.y; vec4 w=modelMatrix*vec4(position,1.); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-w.xyz); vD=length(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: 'uniform float uOn; varying float vL; varying vec3 vN; varying vec3 vV; varying float vD; void main(){ float e=pow(abs(dot(vN,vV)),1.5); float a=e*smoothstep(0.,.25,vL)*smoothstep(1.,.3,vL)*.012*uOn*smoothstep(4.,25.,vD); gl_FragColor=vec4(vec3(1.,.97,.9)*a,1.); }' });
+    // movie pass (cinematics TODO 4): stylized haze: rim-weighted, bright at the lamp, fading along the beam and near the lens
+    fragmentShader: 'uniform float uOn; varying float vL; varying vec3 vN; varying vec3 vV; varying float vD; void main(){ float rim=pow(abs(dot(normalize(vN),vV)),1.5); float a=.05*rim*pow(clamp(vL,0.,1.),1.6)*smoothstep(4.,20.,vD)*uOn; gl_FragColor=vec4(vec3(1.,.945,.84)*a,1.); }' });
   const cg = [];
   heads.forEach(h => {
     const from = new T.Vector3(h.x, 35.5, h.z), to = new T.Vector3(h.sx * 6, 0, h.sz * 4), L = from.distanceTo(to);
@@ -767,7 +1031,7 @@ function buildStadium(add) {
       ${linesTex ? 'float lm=texture2D(uLines,vec2((p.x+45.)/90.,1.-(p.y+33.)/66.)).r; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9),lm*.95);' : ''} }`);
     inj(sh, 'f', 'roughnessmap_fragment', `roughnessFactor=max(roughnessFactor,.93);`); // fix loop 1 (P1-1): no stripe gloss, near-Lambertian grass
   });
-  S.mats.pitch = pitchMat('pitch', 0, 0, 70, 46, 5, lt);
+  S.mats.pitch = pitchMat('pitch', 0, 0, 70, 46, 5, lt); toonify(S.mats.pitch, { detail: .5, ao: 1, brush: .05, spec: .6 });
   for (const k of ['pitch']) if (S.mats[k].normalScale) S.mats[k].normalScale.set(.35, .35);
   const pg = new T.PlaneGeometry(90, 66); pg.rotateX(-Math.PI / 2); pg.translate(0, .06, 0); const pm = new T.Mesh(pg, S.mats.pitch); pm.receiveShadow = true; pm.name = 'world-pitch'; add(pm);
   S.mats.train = pitchMat('train', 30, -100, 30, 20, 2.5, null);
@@ -797,22 +1061,56 @@ function buildStadium(add) {
 }
 
 /* ---------------- district (hero) buildings at the legacy footprints ---------------- */
+// movie pass: rounded corner piers, stone plinth and an optional bevelled crown for the small district buildings
+function dressBox(K, x0, z0, x1, z1, H, col, o = {}) {
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) K.trim.rbox(.7, H + .1, .7, .22, x, (H + .1) / 2, z, 0, col);
+  if (o.plinth !== false) K.white.rbox(x1 - x0 + .36, .42, z1 - z0 + .36, .1, (x0 + x1) / 2, .21, (z0 + z1) / 2, 0, 0xcfc4b0);
+  if (o.crown !== false) K.trim.rbox(x1 - x0 + .7, .38, z1 - z0 + .7, .14, (x0 + x1) / 2, H + .12, (z0 + z1) / 2, 0, col);
+}
 function buildDistrict(K, add) {
   const R = rngf(77), si = n => S.signIndex(n);
   // ticket office (18,62) 10x7x6 + canopy
   walls(K.stucco, 13, 58.5, 23, 65.5, 0, 6, { fh: 6, floors: 1, shop: 'all', color: 0xd9c9ae, bay: 3.2, seed: 2 }); cap(K.roofing, 13, 58.5, 23, 65.5, 6);
-  K.white.box(12, .45, 9, 18, 6.3, 62); K.led.box(12.05, .1, .1, 18, 6.05, 66.5); K.led.box(12.05, .1, .1, 18, 6.05, 57.5);
-  K.signs.add(signGeo(5.5, 1.05, si('TICKETS')), M4(18, 7.05, 66.2)); K.dark.box(5.7, 1.2, .12, 18, 7.05, 66.1);
+  // movie pass: box office: bevelled roof slab with teal fascia, corner piers, stone plinth, 4 service windows with
+  // counters, hoods and numbers, a lit rounded TICKETS sign on posts, the matchday board on the side
+  K.white.rbox(12.2, .5, 9.2, .2, 18, 6.3, 62, 0, 0xf6f4ef); K.accent.rbox(12.3, .26, 9.3, .1, 18, 6.0, 62); K.warm.box(11.6, .05, .1, 18, 6.04, 66.4);
+  dressBox(K, 13, 58.5, 23, 65.5, 6, 0xf3eee4, { crown: false });
+  for (let i = 0; i < 4; i++) { const x = 18 + (i - 1.5) * 2.4;
+    K.dark.box(1.95, .1, .1, x, 2.62, 65.56, 0, 0x2c3138); K.dark.box(1.95, .1, .1, x, 1.13, 65.56, 0, 0x2c3138); for (const e of [-1, 1]) K.dark.box(.1, 1.6, .1, x + e * .93, 1.88, 65.56, 0, 0x2c3138);
+    K.doorGlass.box(1.8, 1.45, .02, x, 1.88, 65.52); K.wood.rbox(1.9, .09, .55, .035, x, 1.13, 65.8, 0, 0xc49a6c);
+    K.awning.add(awningGeo(2.1, .62), M4(x, 3.05, 65.52), 0x17a89a, [1, 0, 0, 0]);
+    K.dress.add(dressGeo(.44, .44, 'win-' + i), M4(x, 2.42 + .5, 65.53)); K.dark.add(new T.CylinderGeometry(.09, .09, .03, 12), M4(x + .75, 1.45, 65.56, 0, 1, 1, 1, Math.PI / 2), 0x55595f); }
+  K.dress.add(dressGeo(5.8, 1.09, 'tickets'), M4(18, 7.25, 65.95)); for (const x of [15.6, 20.4]) K.dark.box(.14, .7, .14, x, 6.75, 65.9, 0, 0x30343a);
+  K.dress.add(dressGeo(2.6, 1.95, 'tix-board'), M4(23.04, 2.9, 62, Math.PI / 2)); K.dark.box(.06, 2.15, 2.8, 23.02, 2.9, 62, 0, 0x1b2540);
   // kiosks (6x3.6x5) + striped canopies
   [[-38, 0xff5d5d, 'STREET FOOD'], [-29, 0x17c3b2, 'GELATO'], [-20, 0xff5d5d, 'BEVANDE']].forEach(([x, col, n]) => {
     walls(K.stucco, x - 3, 59.5, x + 3, 64.5, 0, 3.6, { fh: 3.6, floors: 1, shop: 'all', color: 0xf1ece2, bay: 2.6, seed: x });
-    cap(K.roofing, x - 3, 59.5, x + 3, 64.5, 3.6); K.awning.add(new T.BoxGeometry(7, .35, 6.4), M4(x, 4.1, 62.6), col, [1, 0, 0, 0]);
-    K.wood.box(5.8, 1.05, .5, x, .53, 64.85); K.signs.add(signGeo(4, .75, si(n)), M4(x, 4.7, 65.4)); K.dark.box(4.2, .85, .1, x, 4.7, 65.33);
+    cap(K.roofing, x - 3, 59.5, x + 3, 64.5, 3.6);
+    // movie pass: rounded roof cap, scalloped striped front awning, bevelled counter with a light top, menus on both
+    // sides and an A-frame chalkboard, pendant lamps, a lit rounded name sign on posts
+    const ki = [-38, -29, -20].indexOf(x);
+    K.white.rbox(6.7, .34, 5.7, .15, x, 3.78, 62, 0, 0xf6f3ec); K.awning.rbox(6.8, .14, 5.8, .06, x, 3.98, 62, 0, col);
+    K.awning.add(awningGeo(6.4, 1.55), M4(x, 3.42, 64.5), col, [1, 0, 0, 0]);
+    K.wood.rbox(5.8, 1.0, .55, .08, x, .5, 64.85, 0, 0xb98c5e); K.white.rbox(6.05, .08, .8, .03, x, 1.04, 64.92, 0, 0xf1ece2);
+    for (const e of [-1, 1]) { K.dress.add(dressGeo(1.7, 1.27, 'menu-' + ki), M4(x + e * 3.03, 2.1, 62.3, e * Math.PI / 2)); K.warm.add(new T.SphereGeometry(.13, 10, 8), M4(x + e * 1.6, 2.72, 65.15)); K.dark.box(.02, .5, .02, x + e * 1.6, 3.0, 65.15, 0, 0x222222); }
+    K.warm.add(new T.SphereGeometry(.13, 10, 8), M4(x, 2.72, 65.15)); K.dark.box(.02, .5, .02, x, 3.0, 65.15, 0, 0x222222);
+    { const ax = x + 2.3, az = 66.2; for (const e of [-1, 1]) { K.dress.add(dressGeo(.62, .46, 'menu-' + ki), M4(ax, .52, az + e * .13, e > 0 ? 0 : Math.PI, 1, 1, 1, e * -.27)); } K.wood.box(.66, .04, .3, ax, .03, az, 0, 0x8a6a4a); }
+    K.dress.add(dressGeo(4.3, 1.07, 'ksign-' + ki), M4(x, 4.75, 64.75)); for (const e of [-1, 1]) K.dark.box(.1, .5, .1, x + e * 1.6, 4.12, 64.7, 0, 0x30343a);
+    dressBox(K, x - 3, 59.5, x + 3, 64.5, 3.6, 0xf6f2ea, { crown: false, plinth: false });
     K.pots.push({ x: x + 3.4, z: 65.5, ry: R() * 6 });
   });
   // team store (46,66) 16x12x9
   walls(K.stucco, 38, 60, 54, 72, 0, 9, { fh: 4.5, floors: 2, shop: 'all', color: 0xf2eee6, bay: 3.8, seed: 5 }); cap(K.roofing, 38, 60, 54, 72, 9);
-  K.accent.box(16.4, 1.3, 12.4, 46, 8.5, 66); K.signs.add(signGeo(8, 1.15, si('CLUB STORE')), M4(46, 8.5, 72.23)); K.white.box(8, .3, 2.6, 46, 4.55, 73.4);
+  // movie pass: club store: rounded teal crown band, lit fascia sign, canopy with downlights, glass entrance doors,
+  // kit banners on brackets, corner piers and plinth
+  K.accent.rbox(16.5, 1.3, 12.5, .3, 46, 8.5, 66); K.white.rbox(16.9, .3, 12.9, .12, 46, 9.3, 66, 0, 0xf6f4ef);
+  K.dress.add(dressGeo(9.4, 1.76, 'store-fascia'), M4(46, 8.55, 72.6)); K.dark.box(9.6, 1.9, .3, 46, 8.55, 72.42, 0, 0x1b2540);
+  K.white.rbox(9.2, .32, 2.9, .12, 46, 4.62, 73.4, 0, 0xf6f4ef); K.accent.box(9.1, .08, .02, 46, 4.62, 74.86);
+  for (const x of [-3.2, -1.1, 1.1, 3.2]) K.warm.add(new T.CylinderGeometry(.15, .15, .03, 14), M4(46 + x, 4.45, 73.7));
+  doorSet(K, { x: 46, z: 72.03, ry: 0 }, { w: 3.5, hd: 2.7, ht: 3.7 });
+  for (const [x, b] of [[39.6, 0], [52.4, 1], [43.0, 1], [49.0, 0]]) { K.dress.add(dressGeo(1.0, 3.6, 'banner-' + b), M4(x, 6.55, 72.32)); K.steel.box(1.3, .06, .4, x, 8.4, 72.2, 0, 0xc9ced4); K.steel.box(1.3, .06, .4, x, 4.72, 72.2, 0, 0xc9ced4); }
+  for (const z of [63.5, 68.5]) { K.dress.add(dressGeo(1.0, 3.6, 'banner-' + (z > 66 ? 1 : 0)), M4(54.32, 6.55, z, Math.PI / 2)); K.dress.add(dressGeo(1.0, 3.6, 'banner-' + (z > 66 ? 0 : 1)), M4(37.68, 6.55, z, -Math.PI / 2)); }
+  dressBox(K, 38, 60, 54, 72, 9, 0xf7f3ec, { crown: false });
   // marketing tower (-92,24) 16x16x44 + crown
   building(K, { x0: -100, z0: 16, x1: -84, z1: 32 }, { rng: R, style: 'officeA', floors: 11, detail: -1, podium: true, shop: 'all' });
   K.accent.box(17, 2, 17, -92, 45, 24); K.led.box(17.1, .18, 17.1, -92, 44.1, 24); K.led.box(17.1, .18, 17.1, -92, 45.9, 24); K.dark.add(new T.CylinderGeometry(.12, .2, 10, 6), M4(-92, 51, 24));
@@ -820,16 +1118,16 @@ function buildDistrict(K, add) {
   building(K, { x0: -99, z0: -27, x1: -85, z1: -13 }, { rng: R, style: 'officeC', floors: 4, detail: 0, podium: true, shop: 'all' });
   // VIP pavilion (88,-8) 12x22x14 + covered walkway to the suites door (72,9)
   walls(K.stucco, 82, -19, 94, 3, 0, 4.5, { fh: 4.5, floors: 1, shop: 'all', color: 0xd9c9ae, bay: 4, seed: 9 });
-  walls(K.officeB, 82, -19, 94, 3, 4.5, 14, { noWin: true }); cap(K.roofing, 82, -19, 94, 3, 14); K.trim.box(12.6, .5, 22.6, 88, 4.6, -8, 0, 0xd9d2c4);
-  K.dark.box(12.4, .8, 22.4, 88, 14.4, -8, 0, 0x8a7a5a); K.signs.add(signGeo(5, .9, si('VIP LOUNGE')), M4(81.85, 5.6, -8, -Math.PI / 2));
+  walls(K.curtain, 82, -19, 94, 3, 4.5, 14, { fh: 4.75, seed: .5, bay: 3, color: 0x2f3e55, facW: 4.5 }); cap(K.roofing, 82, -19, 94, 3, 14); K.trim.box(12.6, .5, 22.6, 88, 4.6, -8, 0, 0xd9d2c4);
+  K.dark.rbox(12.6, .8, 22.6, .25, 88, 14.4, -8, 0, 0xb8955a); K.warm.box(12.3, .1, 22.3, 88, 13.95, -8); dressBox(K, 82, -19, 94, 3, 14, 0xe9dfcc, { crown: false }); K.signs.add(signGeo(5, .9, si('VIP LOUNGE')), M4(81.85, 5.6, -8, -Math.PI / 2));
   K.white.box(9.5, .3, 5, 77.6, 4.3, 9); for (const z of [6.8, 11.2]) for (const x of [74, 81]) K.steel.add(new T.CylinderGeometry(.1, .1, 4.2, 8), M4(x, 2.1, z));
   // parking booth (84,42) 4x3x4 + barrier arm
   walls(K.stucco, 82, 40, 86, 44, 0, 3, { fh: 3, floors: 1, shop: 'all', color: 0xf2eee6, bay: 1.8, seed: 3 }); K.accent.box(4.8, .25, 4.8, 84, 3.1, 42);
-  K.white.box(5, .12, .12, 88.6, 1.1, 44.5, 0, 0xd83a30); K.signs.add(signGeo(3, .6, si('PARKING')), M4(84, 3.65, 44.3));
+  K.white.box(5, .12, .12, 88.6, 1.1, 44.5, 0, 0xd83a30); dressBox(K, 82, 40, 86, 44, 3, 0xf6f2ea, {}); K.signs.add(signGeo(3, .6, si('PARKING')), M4(84, 3.65, 44.3));
   // training center (-10,-100) 32x14x9
   walls(K.stucco, -26, -107, 6, -93, 0, 9, { fh: 4.5, floors: 2, shop: 'all', color: 0xf2eee6, bay: 4.2, seed: 11 }); cap(K.roofing, -26, -107, 6, -93, 9);
   K.trim.box(32.6, .45, 14.6, -10, 9.05, -100, 0, 0xe0dbd0); for (let i = 0; i < 6; i++) K.dark.add(new T.BoxGeometry(4, .1, 2.2), M4(-22 + i * 5, 9.8, -100, 0, 1, 1, 1, -.35), 0x1e2a44);
-  K.signs.add(signGeo(9, 1.1, si('TRAINING CENTRE')), M4(-10, 7.6, -92.88));
+  K.signs.add(signGeo(9, 1.1, si('TRAINING CENTRE')), M4(-10, 7.6, -92.88)); dressBox(K, -26, -107, 6, -93, 9, 0xf4efe6, { crown: false });
   for (const x of [15.5, 44.5]) { K.white.box(.1, 1.6, .1, x, .8, -101.6); K.white.box(.1, 1.6, .1, x, .8, -98.4); K.white.box(.1, .1, 3.2, x, 1.6, -100); }
   // plaza stage (-68,86): deck, LED wall, truss, speakers
   K.dark.box(9, 2, 20, -68, 1, 86, 0, 0x222428); K.dark.box(1, 9, 20, -73, 6.5, 86, 0, 0x16181b);
@@ -837,12 +1135,9 @@ function buildDistrict(K, add) {
   for (const z of [75.6, 96.4]) K.steel.box(.6, 12.5, .6, -72, 6.25, z); K.steel.box(.6, .6, 21.4, -72, 12.4, 86);
   for (const z of [77.5, 94.5]) K.dark.box(1.2, 2.2, 1.2, -64.5, 3.1, z, 0, 0x101010);
   // stadium gate (legacy columns at +-9,49 + beam at y 12)
-  for (const s of [-1, 1]) { K.steel.box(2.2, 12, 2.2, s * 9, 6, 49); K.concrete.box(2.6, .8, 2.6, s * 9, .4, 49); }
-  K.accent.box(20.4, 2, 2.6, 0, 12, 49); K.led.box(19, .15, .15, 0, 10.95, 50.3); K.signs.add(signGeo(8, 1.3, si('STADIUM')), M4(0, 12, 50.32));
-  // interior door canopies (doors stay where the interior manager put them)
-  K.white.box(5, .25, 5, -14, 4.7, 49.2); K.white.box(5, .25, 3.2, 29, 4.7, 46.4);
-  K.signs.add(signGeo(3.4, .55, si('OWNERS CLUB')), M4(-14, 5.15, 51.72)); K.signs.add(signGeo(2.4, .55, si('MEDIA')), M4(29, 5.15, 48.02));
-  K.signs.add(signGeo(2.6, .5, si('PLAYERS')), M4(5, 5.0, 44.0));
+  for (const s of [-1, 1]) { K.trim.rbox(2.2, 12, 2.2, .45, s * 9, 6, 49, 0, 0xf2eee6); K.white.rbox(2.7, .8, 2.7, .2, s * 9, .4, 49, 0, 0xd9d1c2); K.accent.rbox(2.3, .25, 2.3, .1, s * 9, 3.2, 49); }
+  K.accent.rbox(20.4, 2, 2.6, .5, 0, 12, 49); K.white.rbox(20.8, .3, 3.0, .12, 0, 13.1, 49, 0, 0xf6f4ef); K.warm.box(18.6, .06, .5, 0, 10.97, 49.6); K.led.box(19, .15, .15, 0, 10.95, 50.3); K.signs.add(signGeo(8, 1.3, si('STADIUM')), M4(0, 12, 50.32));
+  // interior doors: designed entrance portals (movie pass, buildPortals) replace the old canopy slabs and signs
 }
 
 /* ---------------- glTF parts, instancing, LOD, impostors ---------------- */
@@ -892,7 +1187,7 @@ function impostorGeo(W, H) {
 class LodSet {
   constructor(name, entries, near, far, o) {
     this.name = name; this.e = entries; this.o = o; this.near = []; this.far = [];
-    const mk = (p, n, cast) => { const m = new T.InstancedMesh(p.geo, p.mat, Math.max(1, n)); m.count = 0; m.visible = false; m.castShadow = cast; m.receiveShadow = true; m.name = 'world-lod-' + name; m.userData.part = 'world'; if (o.noAO) m.userData.noAO = true; C.scene.add(m); return m; };
+    const mk = (p, n, cast) => { if (!o.noToon) toonify(p.mat, { detail: .55, ao: .85, brush: .05 }); const m = new T.InstancedMesh(p.geo, p.mat, Math.max(1, n)); m.count = 0; m.visible = false; m.castShadow = cast; m.receiveShadow = true; m.name = 'world-lod-' + name; m.userData.part = 'world'; if (o.noAO) m.userData.noAO = true; C.scene.add(m); return m; };
     const t = S.tier || 'high';
     (near || []).forEach(p => this.near.push(mk(p, o.max, !!o.cast && t !== 'low')));
     (far || []).forEach(p => this.far.push(mk(p, entries.length, !!(o.castFar ?? o.cast) && (t === 'high' || t === 'cinematic'))));
@@ -1011,18 +1306,19 @@ async function build(ctx) {
   const panelGeo = (() => { const B = new Batch(); B.box(14, .35, 52, 0, .1, 0); for (const z of [-26, 26]) B.box(14.2, .7, .5, 0, 0, z); for (const x of [-7, 7]) B.box(.4, .7, 52, x, 0, 0); for (let z = -22; z <= 22; z += 8) B.box(14, .5, .25, 0, .05, z); return mergeGeometries(B.l); })();
   refs.roofPanels.forEach(p => { p.geometry = panelGeo; p.material = M.etfe; });
   const add = o => { if (o) scene.add(o); };
-  const K = { stucco: new Batch(), brick: new Batch(), officeA: new Batch(), officeB: new Batch(), officeC: new Batch(), roofing: new Batch(), trim: new Batch(), tiles: new Batch(),
-    dark: new Batch(), steel: new Batch(), rail: new Batch(), awning: new Batch(), signs: new Batch(), white: new Batch(), accent: new Batch(), led: new Batch(), wood: new Batch(), concrete: new Batch(), screen: new Batch(),
+  const K = { stucco: new Batch(), brick: new Batch(), roofing: new Batch(), trim: new Batch(), tiles: new Batch(),
+    dark: new Batch(), steel: new Batch(), rail: new Batch(), curtain: new Batch(), warm: new Batch(), dress: new Batch(), doorGlass: new Batch(), shrub: new Batch(), awning: new Batch(), signs: new Batch(), white: new Batch(), accent: new Batch(), led: new Batch(), wood: new Batch(), concrete: new Batch(), screen: new Batch(),
     lanterns: [], pots: [], pits: [] };
   S.K = K;
   buildGround(add);
   buildStadium(add);
   buildCity(K);
   buildDistrict(K, add);
+  buildPortals(K);
   await buildVegetation(K);
   // tree pits: metal grates in the paving
   const pit = new T.RingGeometry(.35, 1.1, 16); pit.rotateX(-Math.PI / 2); K.pits.forEach(([x, z]) => { if (Math.abs(x) < 136 && Math.abs(z) < 136 || Math.abs(x) > 142 || Math.abs(z) > 142) K.dark.add(pit, M4(x, .03, z), 0x3a3c40); });
-  const order = [['stucco', M.stucco], ['brick', M.brick], ['officeA', M.officeA], ['officeB', M.officeB], ['officeC', M.officeC], ['roofing', M.roofing, false], ['trim', M.trim], ['tiles', M.tiles],
+  const order = [['stucco', M.stucco], ['brick', M.brick], ['curtain', M.curtain], ['warm', M.warmLight, false, true], ['dress', M.dress, false, true], ['doorGlass', M.doorGlass, false, true], ['shrub', M.shrub, false], ['roofing', M.roofing, false], ['trim', M.trim], ['tiles', M.tiles],
     ['dark', M.dark], ['steel', M.steel], ['rail', M.rail, false, true], ['awning', M.awning, false, true], ['signs', M.signs, false, true], ['white', M.white], ['accent', M.accent, false], ['led', refs.ledM, false, true], ['wood', M.wood, false], ['concrete', M.concrete], ['screen', M.screen, false, true]];
   order.forEach(([k, m, cast, noAO]) => { const me = K[k].mesh(m, { name: k, cast: cast !== false }); if (me && noAO) me.userData.noAO = true; add(me); });
   await buildProps(K);
@@ -1039,6 +1335,9 @@ function applyTod() {
   if (M.lampGlass) M.lampGlass.emissiveIntensity = n > .5 ? 14 * n : n * 2;
   (S.flags.lampEmis || []).forEach(m => m.emissiveIntensity = n > .5 ? 10 * n : n * 1.5);
   if (M.accent) M.accent.emissiveIntensity = .05 + n * .5;
+  if (M.warmLight) M.warmLight.emissiveIntensity = .55 + n * 2.6;
+  if (M.doorGlass) M.doorGlass.emissiveIntensity = .32 + n * .9;
+  if (M.dress) M.dress.emissiveIntensity = .3 + n * .75;
   if (S.ledMat && S.ledMat.color) S.ledMat.color.setScalar(n > .5 ? 1.15 : .9); // fix loop 1 (P2-6): no white clip at night
   if (S.legacyAd) S.legacyAd.color.setScalar(n > .5 ? 1.2 : 1);
 }
@@ -1054,6 +1353,7 @@ export default {
   },
   update(dt, t, ctx) {
     if (!S.ready) return;
+    if (!S.doorsHidden) { const dg = ctx.scene.getObjectByName('interior-doors'); if (dg) { dg.children.forEach(hide); S.doorsHidden = true; } }
     U.uTime.value = t;
     const refs = ctx.refs, off = refs.roof.position.y;
     S.upper.forEach((g, i) => { g.visible = !!(S.upperLegacy[i] && S.upperLegacy[i].visible); });
