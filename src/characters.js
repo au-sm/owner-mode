@@ -695,7 +695,7 @@ class Rig {
       if (this.accM) for (const a of this.accM) a.visible = L < 2;
       if (this.outline) this.outline.geometry = this.body.geometry; }
     // inverted-hull outline: High/Cinematic, LOD0, not in tight close-ups (hull pokes through cloth seams there)
-    if (this.outline) this.outline.visible = L === 0 && dist > (this.look.hero ? 7 : 4.5) && dist < 18 && (tierName === 'high' || tierName === 'cinematic');
+    if (this.outline) this.outline.visible = false && L === 0 && dist > (this.look.hero ? 7 : 4.5) && dist < 18 && (tierName === 'high' || tierName === 'cinematic');
     // fix loop 2 (visual N3): match players and officials cast on High+ at broadcast distance (flood + sun shadow fans)
     const sh = this.isPlayer && (tierName === 'high' || tierName === 'cinematic') ? dist < 95 : dist < tier.shadow && L < 2; for (const m of this.meshes) m.castShadow = sh && (m === this.body || m === this.shoes || m.userData.rbKind === 'head');
   }

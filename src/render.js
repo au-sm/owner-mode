@@ -32,9 +32,9 @@ export const TIER_SETTINGS = {
   medium: { pr: () => 1, minPr: .65, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 1.5, shadowDist: 120,
     post: true, ao: null, bloom: { strength: .30, radius: .65 }, smaa: true, dof: false, vignette: .10, grain: 0, ca: 0, outline: 0, hdriRes: ['2k'], adaptive: true },
   high: { pr: () => DPR(), minPr: 1, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 2.5, shadowDist: 240,
-    post: true, ao: { half: true, samples: 12 }, bloom: { strength: .38, radius: .72 }, smaa: true, dof: 'cutscene', vignette: .12, grain: 0, ca: 0, outline: .85, hdriRes: ['2k', '4k'], adaptive: true },
+    post: true, ao: { half: true, samples: 12 }, bloom: { strength: .38, radius: .72 }, smaa: true, dof: 'cutscene', vignette: .12, grain: 0, ca: 0, outline: 0, hdriRes: ['2k', '4k'], adaptive: true },
   cinematic: { pr: () => 2, minPr: 1, shadowSize: 4096, shadowType: THREE.PCFShadowMap, shadowRadius: 3, shadowDist: 320,
-    post: true, ao: { half: false, samples: 16 }, bloom: { strength: .42, radius: .75 }, smaa: true, dof: 'always', vignette: .14, grain: 0, ca: 0, outline: 1, hdriRes: ['4k', '2k'], adaptive: false },
+    post: true, ao: { half: false, samples: 16 }, bloom: { strength: .42, radius: .75 }, smaa: true, dof: 'always', vignette: .14, grain: 0, ca: 0, outline: 0, hdriRes: ['4k', '2k'], adaptive: false },
 };
 
 /* ---------- time of day (design/brief.md section 2) ---------- */
