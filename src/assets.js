@@ -70,7 +70,7 @@ export const assets = {
     t.colorSpace = opts.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (opts.flipY !== undefined) t.flipY = opts.flipY;
-    t.anisotropy = Math.min(opts.anisotropy || 8, renderer ? renderer.capabilities.getMaxAnisotropy() : 4);
+    t.anisotropy = Math.min(opts.anisotropy || 16, renderer ? renderer.capabilities.getMaxAnisotropy() : 4);
     if (opts.repeat) t.repeat.set(opts.repeat[0], opts.repeat[1]);
     t.needsUpdate = true;
     return t;

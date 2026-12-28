@@ -31,7 +31,7 @@ export const TIER_SETTINGS = {
     post: false, ao: null, bloom: null, smaa: false, dof: false, vignette: 0, grain: 0, ca: 0, hdriRes: ['2k'], adaptive: true },
   medium: { pr: () => 1, minPr: .65, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 1.5, shadowDist: 120,
     post: true, ao: null, bloom: { strength: .35, radius: .4 }, smaa: true, dof: false, vignette: .2, grain: .012, ca: 0, hdriRes: ['2k'], adaptive: true },
-  high: { pr: () => Math.min(DPR(), 1.5), minPr: .85, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 2.5, shadowDist: 240,
+  high: { pr: () => DPR(), minPr: 1, shadowSize: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 2.5, shadowDist: 240,
     post: true, ao: { half: true, samples: 12 }, bloom: { strength: .45, radius: .5 }, smaa: true, dof: 'cutscene', vignette: .25, grain: .018, ca: 0, hdriRes: ['2k', '4k'], adaptive: true },
   cinematic: { pr: () => 2, minPr: 1, shadowSize: 4096, shadowType: THREE.PCFShadowMap, shadowRadius: 3, shadowDist: 320,
     post: true, ao: { half: false, samples: 16 }, bloom: { strength: .5, radius: .55 }, smaa: true, dof: 'always', vignette: .3, grain: .025, ca: .12, hdriRes: ['4k', '2k'], adaptive: false },
@@ -364,8 +364,8 @@ class Engine {
     // fix loop 1 (perf P2-7): recover +0.1 per 2 s window above 58.5 fps; a drop below 55 fps lowers pr and caps the
     // recovery one step lower for 20 s, so pr settles instead of see-sawing (each step reallocates the render targets)
     const base = T.pr(); A.ceilT = Math.max(0, (A.ceilT || 0) - 2); const cap = A.ceilT > 0 ? Math.min(base, A.ceil) : base;
-    if (fps < 55 && A.pr > T.minPr + 1e-3) { A.pr = Math.max(T.minPr, +(A.pr - .1).toFixed(2)); A.ceil = A.pr; A.ceilT = 20; A.good = 0; this.resize(); }
-    else if (fps > 58.5 && A.pr < cap - 1e-3) { A.pr = Math.min(cap, +(A.pr + .1).toFixed(2)); A.good = 0; this.resize(); }
+    if (fps < 45 && A.pr > T.minPr + 1e-3) { A.pr = Math.max(T.minPr, +(A.pr - .1).toFixed(2)); A.ceil = A.pr; A.ceilT = 20; A.good = 0; this.resize(); }
+    else if (fps > 52 && A.pr < cap - 1e-3) { A.pr = Math.min(cap, +(A.pr + .1).toFixed(2)); A.good = 0; this.resize(); }
     else A.good = 0;
   }
   /** Back to the tier's base pixel ratio (scene changes: interior enter/exit, full time). */
