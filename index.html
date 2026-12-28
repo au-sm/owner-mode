@@ -100,6 +100,6 @@ body.capture .hud,body.capture #br,body.capture .modal,body.capture #toast,body.
 
 <script>window.__ready=false;addEventListener("error",e=>{if(window.__ready)return;const f=String(e.filename||"");if(f&&!/three|index\.html|src\/|artifact|^file:/.test(f))return;const b=document.getElementById("bStart");if(b&&!b.dataset.err){b.dataset.err=1;b.innerHTML="Something broke<small>"+String(e.message||"Script failed to load").replace(/[<>&]/g,"")+(e.lineno?" (line "+e.lineno+")":"")+"</small>"}});</script>
 <!-- three.js pinned: 0.187.0 (jsDelivr). Addons resolve from the same version. -->
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.187.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.187.0/examples/jsm/"}}</script>
 <script type="module" src="src/main.js" onerror="document.getElementById('bStart').innerHTML='3D engine did not load<small>Check your internet connection and reload</small>'"></script>
 </body></html>

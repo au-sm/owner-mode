@@ -12,7 +12,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-const CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/';
+const CDN = 'https://unpkg.com/three@0.187.0/examples/jsm/libs/';
 export const ASSET_BASE = new URL('../assets/', import.meta.url).href;
 const TEXTURE_MAPS = { color: 'map', normal: 'normalMap', roughness: 'roughnessMap', ao: 'aoMap', metalness: 'metalnessMap', displacement: 'displacementMap', emissive: 'emissiveMap', opacity: 'alphaMap' };
 
